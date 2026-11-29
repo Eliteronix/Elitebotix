@@ -374,6 +374,11 @@ async function getTopPlays(interaction, username, server, mode, noLinkedAccount,
 			return await interaction.followUp(`Could not find user \`${username.replace(/`/g, '')}\`.`);
 		}
 
+		// Rate-limited / error responses come back without a username instead of throwing
+		if (!osuProfile || !osuProfile.id || !osuProfile.username) {
+			return await interaction.followUp(`Could not load the osu! profile for \`${String(username).replace(/`/g, '')}\` right now. Please try again in a few minutes.`);
+		}
+
 		updateOsuDetailsforUser(interaction.client, osuProfile, mode);
 
 		const canvasWidth = 1000;
@@ -596,6 +601,11 @@ async function getTopPlays(interaction, username, server, mode, noLinkedAccount,
 			return await interaction.followUp(`Could not find user \`${username.replace(/`/g, '')}\`.`);
 		}
 
+		// Rate-limited / error responses come back without a username instead of throwing
+		if (!osuProfile || !osuProfile.id || !osuProfile.username) {
+			return await interaction.followUp(`Could not load the osu! profile for \`${String(username).replace(/`/g, '')}\` right now. Please try again in a few minutes.`);
+		}
+
 		updateOsuDetailsforUser(interaction.client, osuProfile, mode);
 
 		const canvasWidth = 1000;
@@ -668,6 +678,9 @@ async function getTopPlays(interaction, username, server, mode, noLinkedAccount,
 				await interaction.followUp({ content: `\`${osuProfile.username}\`: <https://osu.ppy.sh/users/${osuProfile.id}/${getLinkModeName(mode)}>${noLinkedAccountString}`, files: files, components: [row] });
 			} catch (err) {
 				if (err.message === 'Invalid Webhook Token') {
+					if (!interaction.channel) {
+						return;
+					}
 					try {
 						await interaction.channel.send({ content: `\`${osuProfile.username}\`: <https://osu.ppy.sh/users/${osuProfile.id}/${getLinkModeName(mode)}>${noLinkedAccountString}`, files: files, components: [row] });
 					} catch (e) {
@@ -1470,4 +1483,4 @@ async function getTournamentTopPlayData(osuUserId, mode, client, mixed = false) 
 	}
 
 	return data;
-}
+}
