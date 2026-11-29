@@ -698,6 +698,7 @@ module.exports = {
 					team1[i] = getIDFromPotentialOsuLink(team1[i]);
 				}
 
+				let userLookupFailed = false;
 				logOsuAPICalls('commands/osu-matchup.js team1');
 				await osuApi.getUser({ u: team1[i] })
 					.then(user => {
@@ -710,9 +711,17 @@ module.exports = {
 							team1.splice(i, 1);
 							i--;
 						} else {
-							console.error(err);
+							// Never keep an unresolved username, it would end up in a bigint query
+							if (!err.blocked && err.status !== 429) {
+								console.error(err);
+							}
+							userLookupFailed = true;
 						}
 					});
+
+				if (userLookupFailed) {
+					return await interaction.followUp('The osu! API is unavailable or rate limited right now. Please try again in a few minutes.');
+				}
 			}
 		}
 
@@ -739,6 +748,7 @@ module.exports = {
 					team2[i] = getIDFromPotentialOsuLink(team2[i]);
 				}
 
+				let userLookupFailed = false;
 				logOsuAPICalls('commands/osu-matchup.js team2');
 				await osuApi.getUser({ u: team2[i] })
 					.then(user => {
@@ -751,9 +761,17 @@ module.exports = {
 							team2.splice(i, 1);
 							i--;
 						} else {
-							console.error(err);
+							// Never keep an unresolved username, it would end up in a bigint query
+							if (!err.blocked && err.status !== 429) {
+								console.error(err);
+							}
+							userLookupFailed = true;
 						}
 					});
+
+				if (userLookupFailed) {
+					return await interaction.followUp('The osu! API is unavailable or rate limited right now. Please try again in a few minutes.');
+				}
 			}
 		}
 

@@ -123,15 +123,13 @@ module.exports = {
 			date.setUTCHours(0);
 			date.setUTCMinutes(0);
 			date.setUTCMilliseconds(0);
-			date.setUTCFullYear(0);
 
-			for (let i = 0; i < interaction.options._hoistedOptions.length; i++) {
-				if (interaction.options._hoistedOptions[i].name === 'date') {
-					date.setUTCDate(interaction.options._hoistedOptions[i].value);
-				} else if (interaction.options._hoistedOptions[i].name === 'month') {
-					date.setUTCMonth(interaction.options._hoistedOptions[i].value - 1);
-				}
-			}
+			const day = interaction.options.getInteger('date', true);
+			const month = interaction.options.getInteger('month', true) - 1;
+
+			// PostgreSQL has no year 0, so store the birthday in 2000 (a leap year, so 29 February works).
+			// Set year, month and day together so the current day of the month can't roll the date over.
+			date.setUTCFullYear(2000, month, day);
 
 			let user = await DBDiscordUsers.findOne({
 				attributes: ['id', 'birthday'],
@@ -146,8 +144,8 @@ module.exports = {
 				});
 			}
 
-			user.birthday = date;
-			user.save();
+			user.birthday = new Date(date);
+			await user.save();
 
 			let guilds = await DBBirthdayGuilds.findAll({
 				attributes: ['id', 'birthdayTime'],
@@ -173,6 +171,8 @@ module.exports = {
 				day: 'numeric',
 			});
 			return await interaction.editReply({ content: `Your birthday has been set for \`${dateString}\``, flags: MessageFlags.Ephemeral });
+		} else if (!interaction.guild) {
+			return await interaction.editReply({ content: 'This subcommand only works on a server.', flags: MessageFlags.Ephemeral });
 		} else if (interaction.options.getSubcommand() === 'enable') {
 			let currentGuild = await DBBirthdayGuilds.count({
 				where: {
