@@ -50,11 +50,14 @@ const elitebotixPostgres = new Sequelize('elitebotix', 'elitebotix', process.env
 		}
 	},
 	benchmark: logging.benchmark,
+	// Every shard process opens its own pool, so the total is (shards + 1) x max.
+	// Keep it small per process and tune via .env if needed.
 	pool: {
-		max: 10,
-		min: 2,
-		acquire: 30000,
+		max: parseInt(process.env.DB_POOL_MAX || '5', 10),
+		min: 0,
+		acquire: 60000,
 		idle: 10000,
+		evict: 5000,
 	},
 });
 
