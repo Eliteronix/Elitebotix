@@ -29,7 +29,13 @@ module.exports = {
 			return process.send('importMatch');
 		}
 
-		let APItoken = process.env.OSUTOKENSV1.split('-')[parseInt(matchId) % process.env.OSUTOKENSV1.split('-').length];
+		// While the osu! API is paused after a 429, don't call it at all.
+		// Push the task back with jitter so the queue doesn't retry everything at once.
+		if (osu.Api.isBlocked && osu.Api.isBlocked()) {
+			return await rescheduleWithJitter(processQueueEntry, 2, 6);
+		}
+
+		let APItoken =process.env.OSUTOKENSV1.split('-')[parseInt(matchId) % process.env.OSUTOKENSV1.split('-').length];
 
 		const osuApi = new osu.Api(APItoken, {
 			// baseUrl: sets the base api url (default: https://osu.ppy.sh/api)
@@ -103,8 +109,10 @@ module.exports = {
 
 				let players = [];
 
-				for (let i = 0; i < match.games.length; i++) {
-					for (let j = 0; j < match.games[i].scores.length; j++) {
+				const games = match.games || [];
+				for (let i = 0; i < games.length; i++) {
+					const scores = games[i].scores || [];
+					for (let j = 0; j < scores.length; j++) {
 						if (players.indexOf(match.games[i].scores[j].userId) === -1) {
 							players.push(match.games[i].scores[j].userId);
 						}
@@ -142,13 +150,25 @@ module.exports = {
 				return await processQueueEntry.save();
 			})
 			.catch(async (error) => {
+				// Rate limited (locally paused or a real 429 / Cloudflare 1015):
+				// log one short line instead of a full stack and back off longer.
+				if (error && (error.blocked || error.status === 429)) {
+					if (!error.blocked) {
+						console.warn(`[${client.shardId}] importMatch rate limited (429) for match ${matchId}`);
+					}
+					return await rescheduleWithJitter(processQueueEntry, 5, 15);
+				}
+
 				console.error(error, `[${client.shardId}] API Key Index ${parseInt(matchId) % process.env.OSUTOKENSV1.split('-').length} going same importMatch.js https://osu.ppy.sh/community/matches/${parseInt(matchId)}`);
 				//Go same if error
-				let date = new Date();
-				date.setUTCMinutes(date.getUTCMinutes() + 5);
-				processQueueEntry.date = date;
-				processQueueEntry.beingExecuted = false;
-				return await processQueueEntry.save();
+				return await rescheduleWithJitter(processQueueEntry, 5, 7);
 			});
 	},
 };
+
+async function rescheduleWithJitter(processQueueEntry, minMinutes, maxMinutes) {
+	const delayMs = (minMinutes + Math.random() * (maxMinutes - minMinutes)) * 60 * 1000;
+	processQueueEntry.date = new Date(Date.now() + delayMs);
+	processQueueEntry.beingExecuted = false;
+	return await processQueueEntry.save();
+}
