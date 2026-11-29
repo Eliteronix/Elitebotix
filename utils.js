@@ -6629,7 +6629,10 @@ module.exports = {
 										i--;
 										continue;
 									} else {
-										console.error(`Grabbing osu! user for ${osuUser.osuUserId}...`, err);
+										// While the osu! API is paused after a 429, just wait without logging a stack trace
+										if (!err.blocked) {
+											console.error(`Grabbing osu! user for ${osuUser.osuUserId}...`, err);
+										}
 										await new Promise(resolve => setTimeout(resolve, 60000));
 										i--;
 										continue;

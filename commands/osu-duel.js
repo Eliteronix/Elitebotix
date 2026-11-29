@@ -948,12 +948,24 @@ module.exports = {
 					});
 
 					logOsuAPICalls('commands/osu-duel.js rating');
+					let apiBlocked = false;
 					const user = await osuApi.getUser({ u: osuUser.name, m: 0 })
 						.catch(err => {
-							if (err.message !== 'Not found') {
+							if (err.blocked || err.status === 429) {
+								apiBlocked = true;
+							} else if (err.message !== 'Not found') {
 								console.error(err);
 							}
 						});
+
+					if (!user && apiBlocked) {
+						const busyMessage = 'The osu! API is rate limited right now. Please try again in a few minutes.';
+						if (interaction.id) {
+							return await interaction.editReply({ content: busyMessage, flags: MessageFlags.Ephemeral });
+						} else {
+							return processingMessage.edit(busyMessage);
+						}
+					}
 
 					if (!user) {
 						if (interaction.id) {
@@ -1775,12 +1787,19 @@ module.exports = {
 					});
 
 					logOsuAPICalls('commands/osu-duel.js data');
+					let apiBlocked = false;
 					const user = await osuApi.getUser({ u: osuUser.id, m: 0 })
 						.catch(err => {
-							if (err.message !== 'Not found') {
+							if (err.blocked || err.status === 429) {
+								apiBlocked = true;
+							} else if (err.message !== 'Not found') {
 								console.error(err);
 							}
 						});
+
+					if (!user && apiBlocked) {
+						return await interaction.editReply({ content: 'The osu! API is rate limited right now. Please try again in a few minutes.', flags: MessageFlags.Ephemeral });
+					}
 
 					if (!user) {
 						return await interaction.editReply({ content: `Could not find user \`${osuUser.id.replace(/`/g, '')}\`.`, flags: MessageFlags.Ephemeral });
