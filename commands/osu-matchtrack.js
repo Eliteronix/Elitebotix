@@ -232,6 +232,13 @@ module.exports = {
 					try {
 						let matchResponse = await getOsuMatchV2({ matchId: match.id, client });
 
+						// Rate-limited / error responses come back without events.
+						// Keep the previous data and try again later instead of crashing on events[0].
+						if (!matchResponse || !Array.isArray(matchResponse.events) || !matchResponse.events.length) {
+							await pause(60000);
+							continue;
+						}
+
 						if (json) {
 							// Theoretically something could be missing in between this batch of 100 events and the last batch
 							// The chance for that happening is so low though that its not worth checking as it
@@ -239,10 +246,6 @@ module.exports = {
 							let oldJson = json;
 
 							json = matchResponse;
-
-							if (!json.events || !json.events.length) {
-								console.log(`No events found for match ${match.id} (${match.name})`, json);
-							}
 
 							let firstIdNewJson = json.events[0].id;
 
@@ -267,6 +270,10 @@ module.exports = {
 
 						while (json.first_event_id !== json.events[0].id) {
 							let earlierMatchData = await getOsuMatchV2({ matchId: match.id, client, params: { before: json.events[0].id, limit: 101 } });
+
+							if (!earlierMatchData || !Array.isArray(earlierMatchData.events) || !earlierMatchData.events.length) {
+								break;
+							}
 
 							json.events = earlierMatchData.events.concat(json.events);
 						}
