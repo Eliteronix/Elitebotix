@@ -8,6 +8,8 @@ const sequelize = require('sequelize');
 const { Op } = require('sequelize');
 const rosu = require('rosu-pp-js');
 const mapsRetriedTooOften = [];
+const pendingMapDownloads = new Map(); // beatmapId -> Promise, so the same .osu file is only downloaded once at a time
+const downloadedMapHashes = new Map(); // beatmapId -> API hash the file was last downloaded for (stops endless re-downloads if osu! serves a file with a different hash)
 const beatmapCache = {};
 const fs = require('fs');
 let getOsuBeatmapCallStacks = [];
@@ -2949,16 +2951,6 @@ module.exports = {
 					|| dbBeatmap && dbBeatmap.approvalStatus !== 'Ranked' && dbBeatmap.approvalStatus !== 'Approved' && (!dbBeatmap.updatedAt || dbBeatmap.updatedAt.getTime() < lastMonth.getTime()) //Update if old non-ranked map
 					|| dbBeatmap && (dbBeatmap.approvalStatus === 'Ranked' || dbBeatmap.approvalStatus === 'Approved') && (!dbBeatmap.starRating || !dbBeatmap.maxCombo || dbBeatmap.starRating == 0 || !dbBeatmap.mode)) { //Always update ranked maps if values are missing
 
-					//Delete the map if it exists and we are checking NM
-					const path = `./maps/${beatmapId}.osu`;
-
-					try {
-						const fs = require('fs');
-						fs.unlinkSync(path);
-					} catch (err) {
-						//console.error(err);
-					}
-
 					const osuApi = new osu.Api(process.env.OSUTOKENV1, {
 						// baseUrl: sets the base api url (default: https://osu.ppy.sh/api)
 						notFoundAsError: true, // Throw an error on not found instead of returning nothing. (default: true)
@@ -4530,41 +4522,67 @@ module.exports = {
 			return null;
 		}
 
-		const recent = new Date();
-		recent.setUTCMinutes(recent.getUTCMinutes() - 3);
-
-		let forceDownload = false;
-		if (recent < dbBeatmap.updatedAt) {
-			forceDownload = true;
+		// Only download if the file is missing or its content no longer matches the beatmap hash from the API.
+		let needsDownload = !fs.existsSync(path);
+		if (!needsDownload && dbBeatmap.hash && downloadedMapHashes.get(beatmapId) !== dbBeatmap.hash) {
+			const localHash = require('crypto').createHash('md5').update(fs.readFileSync(path)).digest('hex');
+			needsDownload = localHash !== dbBeatmap.hash;
 		}
 
 		try {
-			if (forceDownload || !fs.existsSync(path)) {
+			if (needsDownload) {
 				if (mapsRetriedTooOften.includes(beatmapId) || osuApiBlocked()) {
 					return null;
 				}
 
-				let permission = null;
+				// If this map is already being downloaded, wait for that download instead of starting another one
+				if (!pendingMapDownloads.has(beatmapId)) {
+					pendingMapDownloads.set(beatmapId, (async () => {
+						let permission = null;
 
-				if (!client) {
-					permission = true;
-				} else {
-					permission = await module.exports.awaitWebRequestPermission(`https://osu.ppy.sh/osu/${beatmapId}`, client);
+						if (!client) {
+							permission = true;
+						} else {
+							permission = await module.exports.awaitWebRequestPermission(`https://osu.ppy.sh/osu/${beatmapId}`, client);
+						}
+
+						if (!permission) {
+							return false;
+						}
+
+						const res = await fetch(`https://osu.ppy.sh/osu/${beatmapId}`);
+
+						// Don't save rate limit / error pages as .osu files
+						if (!res.ok) {
+							return false;
+						}
+
+						// Write to a temp file first so a half-written file is never read
+						const tempPath = `${path}.${process.pid}.tmp`;
+						await new Promise((resolve, reject) => {
+							const fileStream = fs.createWriteStream(tempPath);
+							res.body.pipe(fileStream);
+							res.body.on('error', (err) => {
+								reject(err);
+							});
+							fileStream.on('error', (err) => {
+								reject(err);
+							});
+							fileStream.on('finish', function () {
+								resolve();
+							});
+						});
+						fs.renameSync(tempPath, path);
+						downloadedMapHashes.set(beatmapId, dbBeatmap.hash);
+
+						return true;
+					})().finally(() => pendingMapDownloads.delete(beatmapId)));
 				}
 
-				if (permission) {
-					const res = await fetch(`https://osu.ppy.sh/osu/${beatmapId}`);
+				const downloaded = await pendingMapDownloads.get(beatmapId);
 
-					await new Promise((resolve, reject) => {
-						const fileStream = fs.createWriteStream(`${process.env.ELITEBOTIXROOTPATH}/maps/${beatmapId}.osu`);
-						res.body.pipe(fileStream);
-						res.body.on('error', (err) => {
-							reject(err);
-						});
-						fileStream.on('finish', function () {
-							resolve();
-						});
-					});
+				if (!downloaded && !fs.existsSync(path)) {
+					return null;
 				}
 			}
 		} catch (err) {
@@ -4876,7 +4894,7 @@ module.exports = {
 		}, {
 			where: {
 				beatmapId: {
-					[Op.notIn]: popular.map(map => map.beatmapId)
+					[Op.notIn]: popular
 				},
 				popular: {
 					[Op.not]: false
@@ -5041,209 +5059,31 @@ module.exports = {
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Cleaned up ${deleted} old duel rating histories`);
 
-		duplicates = true;
-		deleted = 0;
-		let iterations = 0;
+		// Remove duplicates, keeping the newest row per group (highest updatedat, then highest id)
+		const duplicateCleanups = [
+			{ label: 'beatmaps', table: 'dbosubeatmaps', keys: ['beatmapid', 'mods'] },
+			{ label: 'matches', table: 'dbosumultimatches', keys: ['matchid'] },
+			{ label: 'games', table: 'dbosumultigames', keys: ['matchid', 'gameid'] },
+			{ label: 'scores', table: 'dbosumultigamescores', keys: ['osuuserid', 'matchid', 'gameid'] },
+		];
 
+		for (const cleanup of duplicateCleanups) {
+			const keyMatch = cleanup.keys.map(key => `a.${key} = b.${key}`).join(' AND ');
 
+			try {
+				const [, metadata] = await DBOsuBeatmaps.sequelize.query(
+					`DELETE FROM ${cleanup.table} a
+					USING ${cleanup.table} b
+					WHERE ${keyMatch}
+					AND (a.updatedat < b.updatedat OR (a.updatedat = b.updatedat AND a.id < b.id))`
+				);
 
-		while (duplicates && iterations < 100) {
-			let result = await DBOsuBeatmaps.sequelize.query(
-				'SELECT id, beatmapId, mods, updatedat FROM DBOsuBeatmaps WHERE 0 < (SELECT COUNT(1) FROM DBOsuBeatmaps as a WHERE a.beatmapId = DBOsuBeatmaps.beatmapId AND a.mods = DBOsuBeatmaps.mods AND a.id <> DBOsuBeatmaps.id)',
-			);
-
-			iterations++;
-
-			duplicates = result[0].length;
-
-			if (result[0].length) {
-				await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Found ${result[0].length} duplicate beatmaps`);
-				let beatmapIds = [];
-				let deleteIds = [];
-				for (let i = 0; i < result[0].length; i++) {
-					if (beatmapIds.indexOf(`${result[0][i].beatmapId}-${result[0][i].mods}`) === -1) {
-						beatmapIds.push(`${result[0][i].beatmapId}-${result[0][i].mods}`);
-
-						deleteIds.push(result[0][i].id);
-
-						deleted++;
-
-						await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `\`# ${deleted} iteration ${iterations} beatmapId ${result[0][i].beatmapId} mods ${result[0][i].mods} updatedAt ${result[0][i].updatedat}\``);
-					}
-				}
-
-				try {
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleting ${deleteIds.length} duplicate beatmaps`);
-
-					await DBOsuBeatmaps.destroy({
-						where: {
-							id: {
-								[Op.in]: deleteIds
-							}
-						}
-					});
-
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleteIds.length} duplicate beatmaps`);
-				} catch (e) {
-					console.error(e);
-				}
+				const deletedRows = metadata && metadata.rowCount ? metadata.rowCount : 0;
+				await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Cleaned up ${deletedRows} duplicate ${cleanup.label}`);
+			} catch (e) {
+				console.error(`cleanUpDuplicateEntries | ${cleanup.label}`, e);
 			}
-			await new Promise(resolve => setTimeout(resolve, 10000));
 		}
-
-		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Cleaned up ${deleted} duplicate beatmaps`);
-
-		duplicates = true;
-		deleted = 0;
-		iterations = 0;
-
-		while (duplicates && iterations < 100) {
-			let result = await DBOsuMultiMatches.sequelize.query(
-				'SELECT id, matchId, updatedat FROM DBOsuMultiMatches WHERE 0 < (SELECT COUNT(1) FROM DBOsuMultiMatches as a WHERE a.matchId = DBOsuMultiMatches.matchId AND a.id <> DBOsuMultiMatches.id)',
-			);
-
-			iterations++;
-
-			duplicates = result[0].length;
-
-			if (result[0].length) {
-				await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Found ${result[0].length} duplicate matches`);
-				let matchIds = [];
-				let deleteIds = [];
-				for (let i = 0; i < result[0].length; i++) {
-					if (matchIds.indexOf(result[0][i].matchId) === -1) {
-						matchIds.push(result[0][i].matchId);
-
-						deleteIds.push(result[0][i].id);
-
-						deleted++;
-
-						await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `\`# ${deleted} iteration ${iterations} matchId ${result[0][i].matchId} updatedAt ${result[0][i].updatedat}\``);
-					}
-				}
-
-				try {
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleting ${deleteIds.length} duplicate matches`);
-
-					await DBOsuMultiMatches.destroy({
-						where: {
-							id: {
-								[Op.in]: deleteIds
-							}
-						}
-					});
-
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleteIds.length} duplicate matches`);
-				} catch (e) {
-					console.error(e);
-				}
-			}
-
-			await new Promise(resolve => setTimeout(resolve, 10000));
-		}
-
-		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Cleaned up ${deleted} duplicate matches`);
-
-		duplicates = true;
-		deleted = 0;
-		iterations = 0;
-
-		while (duplicates && iterations < 100) {
-			let result = await DBOsuMultiGames.sequelize.query(
-				'SELECT id, matchId, gameId, updatedat FROM DBOsuMultiGames WHERE 0 < (SELECT COUNT(1) FROM DBOsuMultiGames as a WHERE a.matchId = DBOsuMultiGames.matchId AND a.gameId = DBOsuMultiGames.gameId AND a.id <> DBOsuMultiGames.id)',
-			);
-
-			iterations++;
-
-			duplicates = result[0].length;
-
-			if (result[0].length) {
-				await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Found ${result[0].length} duplicate games`);
-				let gameIds = [];
-				let deleteIds = [];
-				for (let i = 0; i < result[0].length; i++) {
-					if (gameIds.indexOf(result[0][i].gameId) === -1) {
-						gameIds.push(result[0][i].gameId);
-
-						deleteIds.push(result[0][i].id);
-
-						deleted++;
-
-						await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `\`# ${deleted} iteration ${iterations} matchId ${result[0][i].matchId} gameId ${result[0][i].gameId} updatedAt ${result[0][i].updatedat}\``);
-					}
-				}
-
-				try {
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleting ${deleteIds.length} duplicate games`);
-
-					await DBOsuMultiGames.destroy({
-						where: {
-							id: {
-								[Op.in]: deleteIds
-							}
-						}
-					});
-
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleteIds.length} duplicate games`);
-				} catch (e) {
-					console.error(e);
-				}
-			}
-			await new Promise(resolve => setTimeout(resolve, 10000));
-		}
-
-		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Cleaned up ${deleted} duplicate games`);
-
-		duplicates = true;
-		deleted = 0;
-		iterations = 0;
-
-		while (duplicates && iterations < 100) {
-			let result = await DBOsuMultiGameScores.sequelize.query(
-				'SELECT id, matchId, gameId, osuUserId, updatedat FROM DBOsuMultiGameScores WHERE 0 < (SELECT COUNT(1) FROM DBOsuMultiGameScores as a WHERE a.osuUserId = DBOsuMultiGameScores.osuUserId AND a.matchId = DBOsuMultiGameScores.matchId AND a.gameId = DBOsuMultiGameScores.gameId AND a.id <> DBOsuMultiGameScores.id)',
-			);
-
-			iterations++;
-
-			duplicates = result[0].length;
-
-			if (result[0].length) {
-				await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Found ${result[0].length} duplicate scores`);
-				let gameIds = [];
-				let deleteIds = [];
-				for (let i = 0; i < result[0].length; i++) {
-					if (gameIds.indexOf(`${result[0][i].gameId}-${result[0][i].osuUserId}`) === -1) {
-						gameIds.push(`${result[0][i].gameId}-${result[0][i].osuUserId}`);
-
-						deleteIds.push(result[0][i].id);
-
-						deleted++;
-
-						await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `\`# ${deleted} iteration ${iterations} matchId ${result[0][i].matchId} gameId ${result[0][i].gameId} osuUserId ${result[0][i].osuUserId} updatedAt ${result[0][i].updatedat}\``);
-					}
-				}
-
-				try {
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleting ${deleteIds.length} duplicate scores`);
-
-					await DBOsuMultiGameScores.destroy({
-						where: {
-							id: {
-								[Op.in]: deleteIds
-							}
-						}
-					});
-
-					await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleteIds.length} duplicate scores`);
-				} catch (e) {
-					console.error(e);
-				}
-			}
-
-			await new Promise(resolve => setTimeout(resolve, 10000));
-		}
-
-		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Cleaned up ${deleted} duplicate scores`);
 
 		let beatmapsOtherModes = await DBOsuBeatmaps.findAll({
 			attributes: ['beatmapId', 'mode'],

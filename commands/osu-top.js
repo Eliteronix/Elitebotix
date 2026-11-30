@@ -846,7 +846,7 @@ async function drawTopPlays(input, server, mode, interaction, sorting, showLimit
 			scores.push(score);
 		}
 	} else if (server === 'tournaments') {
-		let topPlayData = await getTournamentTopPlayData(user.id, mode, interaction.client);
+		let topPlayData = await getTournamentTopPlayData(user.id, mode, interaction, false, user.username);
 
 		totalRankedPP = topPlayData.totalRankedPP;
 		rankedBonusPP = topPlayData.rankedBonusPP;
@@ -860,7 +860,7 @@ async function drawTopPlays(input, server, mode, interaction, sorting, showLimit
 			banchoTopPlays[i].beatmapId = banchoTopPlays[i].beatmap.id;
 		}
 
-		let topPlayData = await getTournamentTopPlayData(user.id, mode, interaction.client, true);
+		let topPlayData = await getTournamentTopPlayData(user.id, mode, interaction, true, user.username);
 
 		let tournamentTopPlays = topPlayData.scores;
 
@@ -1278,8 +1278,7 @@ async function drawTopPlays(input, server, mode, interaction, sorting, showLimit
 	return output;
 }
 
-async function getTournamentTopPlayData(osuUserId, mode, client, mixed = false) {
-
+async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = false, username = null) {
 	let where = {
 		osuUserId: osuUserId,
 		mode: mode,
@@ -1367,8 +1366,30 @@ async function getTournamentTopPlayData(osuUserId, mode, client, mixed = false) 
 		}
 	});
 
+	let refreshMessageDate = new Date();
+	let refreshMessage = null;
+	const displayName = username || osuUserId;
+	const totalScores = multiScores.length;
+	let calculatedScores = 0;
+
 	//Translate the scores to bancho scores
 	for (let i = 0; i < multiScores.length; i++) {
+		if (refreshMessageDate.getTime() + 60000 < new Date().getTime()) {
+			const refreshText = `Calculating pp for ${displayName}'s scores, this may take a while... (${calculatedScores}/${totalScores})`;
+			try {
+				if (!refreshMessage) {
+					refreshMessage = await interaction.followUp(refreshText);
+				} else {
+					await refreshMessage.edit(refreshText);
+				}
+			} catch (err) {
+				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message') {
+					console.error(err);
+				}
+			}
+			refreshMessageDate = new Date();
+		}
+
 		if (parseInt(multiScores[i].gameRawMods) % 2 === 1) {
 			multiScores[i].gameRawMods = parseInt(multiScores[i].gameRawMods) - 1;
 		}
@@ -1379,13 +1400,18 @@ async function getTournamentTopPlayData(osuUserId, mode, client, mixed = false) 
 
 		multiScores[i].dbBeatmap = beatmaps.find(beatmap => beatmap.beatmapId == multiScores[i].beatmapId);
 
-		multiScores[i] = await multiToBanchoScore(multiScores[i], client);
+		multiScores[i] = await multiToBanchoScore(multiScores[i], interaction.client);
+		calculatedScores++;
 
 		if (!multiScores[i].pp || parseFloat(multiScores[i].pp) > 2000 || !parseFloat(multiScores[i].pp)) {
 			multiScores.splice(i, 1);
 			i--;
 			continue;
 		}
+	}
+
+	if (refreshMessage) {
+		await refreshMessage.edit(`Calculated pp for ${displayName}'s scores (${calculatedScores}/${totalScores})`).catch(() => { });
 	}
 
 	//Sort scores by pp
@@ -1483,4 +1509,4 @@ async function getTournamentTopPlayData(osuUserId, mode, client, mixed = false) 
 	}
 
 	return data;
-}
+}
