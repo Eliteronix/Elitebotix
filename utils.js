@@ -1,6 +1,7 @@
 const { DBGuilds, DBDiscordUsers, DBServerUserActivity, DBProcessQueue, DBActivityRoles, DBOsuBeatmaps, DBBirthdayGuilds, DBOsuTourneyFollows, DBDuelRatingHistory, DBOsuForumPosts, DBOsuTrackingUsers, DBOsuGuildTrackers, DBOsuMultiGameScores, DBOsuMultiMatches, DBOsuMultiGames } = require('./dbObjects');
 const { leaderboardEntriesPerPage, logBroadcastEval, traceOsuAPICalls, matchMakingAcronyms } = require('./config.json');
 const Canvas = require('@napi-rs/canvas');
+const ELITEBOTIX_USER_AGENT = 'Elitebotix (+https://github.com/Eliteronix/elitebotix)';
 const Discord = require('discord.js');
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 const osu = require('node-osu');
@@ -18,6 +19,7 @@ const activityRolesCache = {};
 const failedRefreshes = new Map();    // `${beatmapId}-${modBits}` -> timestamp
 
 module.exports = {
+	ELITEBOTIX_USER_AGENT,
 	getGuildPrefix: async function (msg) {
 		//Define prefix command
 		let guildPrefix;
@@ -1431,6 +1433,7 @@ module.exports = {
 		);
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Accept': 'application/json',
 			'Content-Type': 'application/x-www-form-urlencoded',
 		};
@@ -1481,6 +1484,7 @@ module.exports = {
 		);
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Content-Type': 'application/json',
 			'Accept': 'application/json',
 			'Authorization': `Bearer ${client.osuv2_access_token}`
@@ -1557,6 +1561,7 @@ module.exports = {
 		}
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Content-Type': 'application/json',
 			'Accept': 'application/json',
 			'Authorization': `Bearer ${client.osuv2_access_token}`,
@@ -1630,6 +1635,7 @@ module.exports = {
 		}
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Content-Type': 'application/json',
 			'Accept': 'application/json',
 			'Authorization': `Bearer ${client.osuv2_access_token}`,
@@ -1695,6 +1701,7 @@ module.exports = {
 		}
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Content-Type': 'application/json',
 			'Accept': 'application/json',
 			'Authorization': `Bearer ${client.osuv2_access_token}`,
@@ -1768,6 +1775,7 @@ module.exports = {
 		}
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Content-Type': 'application/json',
 			'Accept': 'application/json',
 			'Authorization': `Bearer ${client.osuv2_access_token}`,
@@ -1814,6 +1822,7 @@ module.exports = {
 		}
 
 		const headers = {
+			'User-Agent': ELITEBOTIX_USER_AGENT,
 			'Content-Type': 'application/json',
 			'Accept': 'application/json',
 			'Authorization': `Bearer ${client.osuv2_access_token}`
@@ -4552,7 +4561,7 @@ module.exports = {
 							return false;
 						}
 
-						const res = await fetch(`https://osu.ppy.sh/osu/${beatmapId}`);
+						const res = await fetch(`https://osu.ppy.sh/osu/${beatmapId}`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
 						// Don't save rate limit / error pages as .osu files
 						if (!res.ok) {
@@ -5846,7 +5855,7 @@ module.exports = {
 	},
 	async createNewForumPostRecords(client) {
 		await module.exports.awaitWebRequestPermission('https://osu.ppy.sh/community/forums/55', client);
-		await fetch('https://osu.ppy.sh/community/forums/55')
+		await fetch('https://osu.ppy.sh/community/forums/55', { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } })
 			.then(async (res) => {
 				let htmlCode = await res.text();
 				htmlCode = htmlCode.replace(/&quot;/gm, '"');
@@ -7448,7 +7457,7 @@ module.exports = {
 				let permission = await module.exports.awaitWebRequestPermission(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/list@2x.jpg`, client);
 
 				if (permission) {
-					const res = await fetch(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/list@2x.jpg`);
+					const res = await fetch(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/list@2x.jpg`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
 					if (res.status === 404) {
 						await new Promise((resolve, reject) => {
@@ -7520,7 +7529,7 @@ module.exports = {
 				let permission = await module.exports.awaitWebRequestPermission(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/cover.jpg`, client);
 
 				if (permission) {
-					const res = await fetch(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/cover.jpg`);
+					const res = await fetch(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/cover.jpg`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
 					if (res.status === 404) {
 						await new Promise((resolve, reject) => {
@@ -7588,7 +7597,7 @@ module.exports = {
 				let permission = await module.exports.awaitWebRequestPermission(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/slimcover.jpg`, client);
 
 				if (permission) {
-					const res = await fetch(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/slimcover.jpg`);
+					const res = await fetch(`https://assets.ppy.sh/beatmaps/${beatmapsetId}/covers/slimcover.jpg`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
 					if (res.status === 404) {
 						await new Promise((resolve, reject) => {
@@ -7638,7 +7647,7 @@ module.exports = {
 				let permission = await module.exports.awaitWebRequestPermission(`https://s.ppy.sh/a/${osuUserId}`, client);
 
 				if (permission) {
-					const res = await fetch(`https://s.ppy.sh/a/${osuUserId}`);
+					const res = await fetch(`https://s.ppy.sh/a/${osuUserId}`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
 					if (res.status === 404) {
 						await new Promise((resolve, reject) => {
@@ -7695,7 +7704,7 @@ module.exports = {
 				let permission = await module.exports.awaitWebRequestPermission(`https://assets.ppy.sh/profile-badges/${badgeName}`, client);
 
 				if (permission) {
-					const res = await fetch(`https://assets.ppy.sh/profile-badges/${badgeName}`);
+					const res = await fetch(`https://assets.ppy.sh/profile-badges/${badgeName}`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
 					await new Promise((resolve, reject) => {
 						const fileStream = fs.createWriteStream(`./badges/${badgeName.replaceAll('/', '_').replaceAll('?', '__')}`);

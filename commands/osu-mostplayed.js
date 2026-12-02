@@ -2,7 +2,7 @@ const { DBDiscordUsers, DBOsuMultiGameScores, DBOsuMultiMatches, DBOsuMultiGames
 const Discord = require('discord.js');
 const osu = require('node-osu');
 const Canvas = require('@napi-rs/canvas');
-const { roundedRect, rippleToBanchoUser, getIDFromPotentialOsuLink, getOsuBeatmap, getMapListCover, awaitWebRequestPermission, logOsuAPICalls, updateOsuDetailsforUser } = require('../utils');
+const { roundedRect, rippleToBanchoUser, getIDFromPotentialOsuLink, getOsuBeatmap, getMapListCover, awaitWebRequestPermission, logOsuAPICalls, updateOsuDetailsforUser, ELITEBOTIX_USER_AGENT } = require('../utils');
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 const { PermissionsBitField, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { showUnknownInteractionError, matchMakingAcronyms } = require('../config.json');
@@ -798,7 +798,7 @@ async function drawMostPlayed(input, server, mode, limit, client) {
 	let showLimit = limit;
 	if (server === 'bancho') {
 		await awaitWebRequestPermission(`https://osu.ppy.sh/users/${user.id}/beatmapsets/most_played?limit=${limit}`, client);
-		link = await fetch(`https://osu.ppy.sh/users/${user.id}/beatmapsets/most_played?limit=${limit}`).then(res => res.json());
+		link = await fetch(`https://osu.ppy.sh/users/${user.id}/beatmapsets/most_played?limit=${limit}`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } }).then(res => res.json());
 
 		for (let i = 0; i < link.length && i < showLimit; i++) {
 			// Draw the rectangle

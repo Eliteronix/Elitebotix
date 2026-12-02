@@ -2,7 +2,7 @@ const { DBDiscordUsers, DBOsuMultiGameScores } = require('../dbObjects');
 const Discord = require('discord.js');
 const osu = require('node-osu');
 const Canvas = require('@napi-rs/canvas');
-const { humanReadable, getGameModeName, getLinkModeName, rippleToBanchoUser, updateOsuDetailsforUser, getIDFromPotentialOsuLink, getUserDuelStarRating, getOsuDuelLeague, getAdditionalOsuInfo, getBadgeImage, awaitWebRequestPermission, getAvatar, logOsuAPICalls } = require('../utils');
+const { humanReadable, getGameModeName, getLinkModeName, rippleToBanchoUser, updateOsuDetailsforUser, getIDFromPotentialOsuLink, getUserDuelStarRating, getOsuDuelLeague, getAdditionalOsuInfo, getBadgeImage, awaitWebRequestPermission, getAvatar, logOsuAPICalls, ELITEBOTIX_USER_AGENT } = require('../utils');
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 const { PermissionsBitField, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { Op } = require('sequelize');
@@ -918,7 +918,7 @@ async function getRankHistoryGraph(osuUserId, mode, client) {
 	}
 
 	await awaitWebRequestPermission(`https://osu.ppy.sh/users/${osuUserId}/${mode}`, client);
-	let history = await fetch(`https://osu.ppy.sh/users/${osuUserId}/${mode}`)
+	let history = await fetch(`https://osu.ppy.sh/users/${osuUserId}/${mode}`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } })
 		.then(async (res) => {
 			let htmlCode = await res.text();
 			htmlCode = htmlCode.replace(/&quot;/gm, '"');

@@ -2,7 +2,7 @@ const Discord = require('discord.js');
 const { PermissionsBitField, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const Canvas = require('@napi-rs/canvas');
 const { DBDiscordUsers } = require('../dbObjects.js');
-const { logOsuAPICalls, fitTextOnMiddleCanvas, roundedRect, humanReadable, getRankImage, getModImage, getUserData } = require('../utils.js');
+const { logOsuAPICalls, fitTextOnMiddleCanvas, roundedRect, humanReadable, getRankImage, getModImage, getUserData, awaitWebRequestPermission, ELITEBOTIX_USER_AGENT } = require('../utils.js');
 const osu = require('node-osu');
 const { showUnknownInteractionError } = require('../config.json');
 
@@ -106,8 +106,9 @@ async function getPinnedScoresUser(interaction, username, limit, noLinkedAccount
 	osuApi.getUser({ u: username })
 		.then(async (user) => {
 
-			const url = `https://osu.ppy.sh/users/${user.id}/scores/pinned?mode=osu&limit=${limit}&`;
-			const response = await fetch(url);
+			const url = `https://osu.ppy.sh/users/${user.id}/scores/pinned?mode=osu&limit=${limit}`;
+			await awaitWebRequestPermission(url, interaction.client);
+			const response = await fetch(url, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 			const data = await response.json();
 
 			if (data.length === 0) {
