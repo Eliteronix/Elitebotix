@@ -337,7 +337,7 @@ async function getBeatmap(interaction, beatmap, tournament, accuracy) {
 	hideQualifiers.setUTCDate(hideQualifiers.getUTCDate() - daysHidingQualifiers);
 
 	for (let i = 0; i < mapGames.length; i++) {
-		let acronym = mapGames[i].matchName.replace(/:.+/gm, '').replace(/`/g, '');
+		let acronym = mapGames[i].matchName.replace(/:.+/gm, '').replace(/`/g, '').trim();
 
 		totalScores += mapGames[i].scores;
 
@@ -345,7 +345,8 @@ async function getBeatmap(interaction, beatmap, tournament, accuracy) {
 			matchMakingScores += mapGames[i].scores;
 		}
 
-		if (tournaments.indexOf(acronym) === -1) {
+		// Skip empty acronyms (e.g. match names consisting only of backticks), they break the code formatting in Discord
+		if (acronym !== '' && tournaments.indexOf(acronym) === -1) {
 			tournaments.push(acronym);
 		}
 
