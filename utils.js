@@ -1819,7 +1819,9 @@ module.exports = {
 			'Authorization': `Bearer ${client.osuv2_access_token}`
 		};
 
-		process.send('osu!API v2');
+		if (typeof process.send === 'function') {
+			process.send('osu!API v2');
+		}
 		const response = await fetch(url, {
 			method: 'GET',
 			headers,
