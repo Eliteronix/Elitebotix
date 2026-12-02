@@ -102,6 +102,9 @@ const totalErrorCount = new client.Counter({
 });
 register.registerMetric(totalErrorCount);
 
+// Per shard health metrics (event loop lag, gateway state, last report age, ...)
+const shardMetrics = require('./shardMetrics').registerManagerMetrics({ promClient: client, register, DBProcessQueue });
+
 const originalConsoleError = console.error;
 
 console.error = function (...args) {
@@ -169,6 +172,11 @@ manager.on('Error', error => {
 manager.on('shardCreate', shard => {
 	// eslint-disable-next-line no-console
 	console.log(`Launched shard ${shard.id}`);
+
+	// Collect the health reports of every shard (also after respawns)
+	shard.on('message', message => {
+		shardMetrics.handleMessage(message);
+	});
 
 	// Listeing for the ready event on shard.
 	shard.on('ready', () => {

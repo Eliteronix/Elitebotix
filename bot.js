@@ -67,6 +67,9 @@ if (shardId) {
 //create a Discord client with discord.js
 const client = new Discord.Client(clientProperties);
 
+// Report shard health (event loop lag, gateway state, ...) to the manager for the Prometheus metrics
+require('./shardMetrics').startShardReporter(client);
+
 //Get gotMessage
 const gotMessage = require('./gotMessage');
 

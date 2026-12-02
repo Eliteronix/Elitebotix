@@ -1,0 +1,230 @@
+// Shard health metrics.
+//
+// Shard side:   startShardReporter(client) is called once from bot.js. It measures event loop lag,
+//               gateway state and in-flight broadcastEval calls and reports them to the manager
+//               every REPORT_INTERVAL_MS via process.send().
+// Manager side: registerManagerMetrics(...) is called once from index.js. It turns those reports
+//               into Prometheus metrics (labelled per shard) and also exposes how long ago each shard
+//               last reported. A shard whose event loop is blocked cannot report, so
+//               shard_last_report_age_seconds growing is the clearest "this shard is hung" signal.
+
+const { performance } = require('perf_hooks');
+
+const REPORT_INTERVAL_MS = 15000;
+const LAG_TICK_MS = 100;
+
+// Gateway related events of the discord.js Client that are counted per shard
+const GATEWAY_EVENTS = ['shardDisconnect', 'shardReconnecting', 'shardResume', 'shardError', 'invalidated'];
+
+// Debug messages that hint at a dead / zombie gateway connection
+const HEARTBEAT_PROBLEM_REGEX = /not acknowledged|missed|zombie|failed to (send )?heartbeat|heartbeat.*(fail|timeout|timed out)/i;
+
+function sendToManager(message) {
+	try {
+		process.send(message);
+	} catch (e) {
+		// IPC channel closed (e.g. the manager is shutting down) - nothing to do
+	}
+}
+
+function startShardReporter(client) {
+	const getShardId = () => {
+		if (client.shard && Array.isArray(client.shard.ids) && client.shard.ids.length) {
+			return client.shard.ids[0];
+		}
+
+		return client.shardId ?? 0;
+	};
+
+	// Event loop lag: a timer that should fire every LAG_TICK_MS reports how late it actually was
+	let lastTick = performance.now();
+	let maxLagMs = 0;
+
+	setInterval(() => {
+		const now = performance.now();
+		maxLagMs = Math.max(maxLagMs, now - lastTick - LAG_TICK_MS);
+		lastTick = now;
+	}, LAG_TICK_MS);
+
+	// Track broadcastEval calls that have not settled yet
+	const pendingBroadcasts = new Map();
+	let nextBroadcastId = 0;
+
+	if (client.shard && typeof client.shard.broadcastEval === 'function') {
+		const originalBroadcastEval = client.shard.broadcastEval.bind(client.shard);
+
+		client.shard.broadcastEval = (...args) => {
+			const id = ++nextBroadcastId;
+			pendingBroadcasts.set(id, Date.now());
+
+			let promise;
+			try {
+				promise = originalBroadcastEval(...args);
+			} catch (e) {
+				pendingBroadcasts.delete(id);
+				throw e;
+			}
+
+			const settle = () => pendingBroadcasts.delete(id);
+			promise.then(settle, settle);
+
+			return promise;
+		};
+	}
+
+	// Gateway events
+	for (const eventName of GATEWAY_EVENTS) {
+		client.on(eventName, (...args) => {
+			sendToManager({ type: 'shardEvent', shardId: getShardId(), event: eventName });
+
+			// console.warn on purpose: console.error is wrapped in bot.js and counted as an error
+			// eslint-disable-next-line no-console
+			console.warn(`[${getShardId()}] gateway event ${eventName}`, eventName === 'shardDisconnect' ? `code ${args[0]?.code}` : '');
+		});
+	}
+
+	client.on('debug', (message) => {
+		if (typeof message === 'string' && HEARTBEAT_PROBLEM_REGEX.test(message)) {
+			sendToManager({ type: 'shardEvent', shardId: getShardId(), event: 'heartbeatProblem' });
+			// eslint-disable-next-line no-console
+			console.warn(`[${getShardId()}] heartbeat problem: ${message}`);
+		}
+	});
+
+	setInterval(() => {
+		let osuApiBlocked = 0;
+		try {
+			const osu = require('node-osu');
+			osuApiBlocked = typeof osu.Api.isBlocked === 'function' && osu.Api.isBlocked() ? 1 : 0;
+		} catch (e) {
+			// node-osu not available / not patched
+		}
+
+		const now = Date.now();
+		let oldestPendingBroadcastMs = 0;
+		for (const startedAt of pendingBroadcasts.values()) {
+			oldestPendingBroadcastMs = Math.max(oldestPendingBroadcastMs, now - startedAt);
+		}
+
+		const memory = process.memoryUsage();
+		const ping = client.ws && Number.isFinite(client.ws.ping) ? client.ws.ping : -1;
+
+		sendToManager({
+			type: 'shardMetrics',
+			shardId: getShardId(),
+			eventLoopLagMaxMs: Math.round(maxLagMs),
+			wsStatus: client.ws ? client.ws.status : -1,
+			wsPingMs: ping,
+			rssBytes: memory.rss,
+			heapUsedBytes: memory.heapUsed,
+			pendingBroadcastEvals: pendingBroadcasts.size,
+			oldestPendingBroadcastEvalSeconds: Math.round(oldestPendingBroadcastMs / 1000),
+			osuApiBlocked: osuApiBlocked,
+		});
+
+		maxLagMs = 0;
+	}, REPORT_INTERVAL_MS);
+}
+
+function registerManagerMetrics({ promClient, register, DBProcessQueue }) {
+	const { Op } = require('sequelize');
+
+	// shardId -> time of the last report
+	const lastReport = new Map();
+
+	const makeGauge = (name, help) => {
+		const gauge = new promClient.Gauge({ name, help, labelNames: ['shard'] });
+		register.registerMetric(gauge);
+		return gauge;
+	};
+
+	const eventLoopLag = makeGauge('shard_event_loop_lag_max_ms', 'Max event loop lag in the last report interval, per shard');
+	const wsStatus = makeGauge('shard_ws_status', 'discord.js ws status per shard (0 = ready)');
+	const wsPing = makeGauge('shard_ws_ping_ms', 'Gateway ping per shard (-1 = unknown)');
+	const rss = makeGauge('shard_rss_bytes', 'Resident set size per shard');
+	const heapUsed = makeGauge('shard_heap_used_bytes', 'Heap used per shard');
+	const pendingBroadcastEvals = makeGauge('shard_pending_broadcast_evals', 'broadcastEval calls started by this shard that have not settled yet');
+	const oldestPendingBroadcastEval = makeGauge('shard_oldest_pending_broadcast_eval_seconds', 'Age of the oldest unsettled broadcastEval call per shard');
+	const osuApiBlocked = makeGauge('shard_osu_api_blocked', '1 while the osu! API is locally paused after a 429, per shard');
+
+	const lastReportAge = new promClient.Gauge({
+		name: 'shard_last_report_age_seconds',
+		help: 'Seconds since a shard last reported metrics. Growing = shard is hung or dead',
+		labelNames: ['shard'],
+		collect() {
+			const now = Date.now();
+			for (const [shardId, reportedAt] of lastReport) {
+				this.set({ shard: String(shardId) }, (now - reportedAt) / 1000);
+			}
+		},
+	});
+	register.registerMetric(lastReportAge);
+
+	const gatewayEvents = new promClient.Counter({
+		name: 'shard_gateway_events_total',
+		help: 'Gateway events (disconnects, reconnects, resumes, errors, invalidated sessions, heartbeat problems) per shard',
+		labelNames: ['shard', 'event'],
+	});
+	register.registerMetric(gatewayEvents);
+
+	// Process queue health (queried by the manager, shared by all shards)
+	const queueBeingExecuted = new promClient.Gauge({
+		name: 'process_queue_being_executed',
+		help: 'Process queue tasks currently flagged as beingExecuted',
+	});
+	register.registerMetric(queueBeingExecuted);
+
+	const queueDue = new promClient.Gauge({
+		name: 'process_queue_due',
+		help: 'Process queue tasks that are due but not being executed',
+	});
+	register.registerMetric(queueDue);
+
+	async function pollQueue() {
+		try {
+			queueBeingExecuted.set(await DBProcessQueue.count({ where: { beingExecuted: true } }));
+			queueDue.set(await DBProcessQueue.count({ where: { beingExecuted: false, date: { [Op.lt]: new Date() } } }));
+		} catch (e) {
+			// eslint-disable-next-line no-console
+			console.warn('shardMetrics.js | pollQueue', e.message);
+		}
+	}
+
+	pollQueue();
+	setInterval(pollQueue, REPORT_INTERVAL_MS).unref();
+
+	// Returns true if the message was a metrics message (so callers can skip further handling)
+	function handleMessage(message) {
+		if (!message || typeof message !== 'object') {
+			return false;
+		}
+
+		if (message.type === 'shardMetrics') {
+			const labels = { shard: String(message.shardId) };
+
+			lastReport.set(message.shardId, Date.now());
+			eventLoopLag.set(labels, message.eventLoopLagMaxMs);
+			wsStatus.set(labels, message.wsStatus);
+			wsPing.set(labels, message.wsPingMs);
+			rss.set(labels, message.rssBytes);
+			heapUsed.set(labels, message.heapUsedBytes);
+			pendingBroadcastEvals.set(labels, message.pendingBroadcastEvals);
+			oldestPendingBroadcastEval.set(labels, message.oldestPendingBroadcastEvalSeconds);
+			osuApiBlocked.set(labels, message.osuApiBlocked);
+
+			return true;
+		}
+
+		if (message.type === 'shardEvent') {
+			gatewayEvents.inc({ shard: String(message.shardId), event: message.event });
+
+			return true;
+		}
+
+		return false;
+	}
+
+	return { handleMessage };
+}
+
+module.exports = { startShardReporter, registerManagerMetrics };
