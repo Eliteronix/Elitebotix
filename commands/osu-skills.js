@@ -659,11 +659,26 @@ async function getOsuSkills(interaction, username, scaled, scoringType, tourneyM
 				});
 
 				// Add match data to userScores
-				userScores.forEach(score => {
-					let match = matches.find(match => match.matchId === score.matchId);
-					score.matchName = match.matchName;
-					score.matchStartDate = match.matchStartDate;
-				});
+				const matchesById = new Map();
+				for (const match of matches) {
+					if (!matchesById.has(match.matchId)) {
+						matchesById.set(match.matchId, match);
+					}
+				}
+
+				for (let i = 0; i < userScores.length; i++) {
+					const match = matchesById.get(userScores[i].matchId);
+
+					// Skip scores whose match is no longer stored
+					if (!match) {
+						userScores.splice(i, 1);
+						i--;
+						continue;
+					}
+
+					userScores[i].matchName = match.matchName;
+					userScores[i].matchStartDate = match.matchStartDate;
+				}
 
 				if (!userScores.length) {
 					content = `${content}; No multi/tourney-scores found in the database for ${user.name} - skipping modpool evaluation\n${user.name}: <https://osu.ppy.sh/users/${user.id}>`;
