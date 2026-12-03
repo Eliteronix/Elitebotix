@@ -1319,6 +1319,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 		where: where
 	});
 
+	let multiMatchesById = null;
 	let multiMatches = await DBOsuMultiMatches.findAll({
 		attributes: [
 			'matchId',
@@ -1339,12 +1340,13 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 		}
 
 		try {
-			multiScores[i].matchName = multiMatches.find(match => match.matchId === multiScores[i].matchId).matchName;
+			multiScores[i].matchName = (multiMatchesById || (multiMatchesById = indexFirstBy(multiMatches, match => match.matchId))).get(multiScores[i].matchId).matchName;
 		} catch (err) {
 			multiScores[i].matchName = 'Unknown Match';
 		}
 	}
 
+	let beatmapsById = null;
 	let beatmaps = await DBOsuBeatmaps.findAll({
 		attributes: [
 			'id',
@@ -1398,7 +1400,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 			multiScores[i].rawMods = parseInt(multiScores[i].rawMods) - 1;
 		}
 
-		multiScores[i].dbBeatmap = beatmaps.find(beatmap => beatmap.beatmapId == multiScores[i].beatmapId);
+		multiScores[i].dbBeatmap = (beatmapsById || (beatmapsById = indexFirstBy(beatmaps, beatmap => String(beatmap.beatmapId)))).get(String(multiScores[i].beatmapId));
 
 		multiScores[i] = await multiToBanchoScore(multiScores[i], interaction.client);
 		calculatedScores++;
@@ -1435,6 +1437,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 	let unrankedPlayCounter = 1;
 	let rankedPlayCounter = 1;
 
+	let dbBeatmapsById = null;
 	let dbBeatmaps = await DBOsuBeatmaps.findAll({
 		attributes: [
 			'id',
@@ -1456,7 +1459,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 	});
 
 	for (let i = 0; i < multiScores.length; i++) {
-		let dbBeatmap = dbBeatmaps.find(dbBeatmap => parseInt(dbBeatmap.beatmapId) === multiScores[i].beatmapId);
+		let dbBeatmap = (dbBeatmapsById || (dbBeatmapsById = indexFirstBy(dbBeatmaps, dbBeatmap => parseInt(dbBeatmap.beatmapId)))).get(multiScores[i].beatmapId);
 
 		multiScores[i].beatmap = await getOsuBeatmap({ beatmapId: multiScores[i].beatmapId, beatmap: dbBeatmap });
 
@@ -1510,3 +1513,14 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 
 	return data;
 }
+
+function indexFirstBy(list, keyFn) {
+	const map = new Map();
+	for (const item of list) {
+		const key = keyFn(item);
+		if (!map.has(key)) {
+			map.set(key, item);
+		}
+	}
+	return map;
+}

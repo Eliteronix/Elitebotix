@@ -295,6 +295,7 @@ module.exports = {
 		let matchId = multiScores[0].matchId;
 		let gameId = multiScores[0].gameId;
 
+		let scoresBeatmapsById = null;
 		let scoresBeatmaps = await DBOsuBeatmaps.findAll({
 			attributes: [
 				'id',
@@ -567,7 +568,7 @@ module.exports = {
 						multiScores[i].rawMods = parseInt(multiScores[i].rawMods) - 1;
 					}
 
-					multiScores[i].dbBeatmap = scoresBeatmaps.find(beatmap => beatmap.beatmapId == multiScores[i].beatmapId);
+					multiScores[i].dbBeatmap = (scoresBeatmapsById || (scoresBeatmapsById = indexFirstBy(scoresBeatmaps, beatmap => String(beatmap.beatmapId)))).get(String(multiScores[i].beatmapId));
 
 					let banchoScore = await multiToBanchoScore(multiScores[i], interaction.client);
 
@@ -686,8 +687,10 @@ module.exports = {
 					});
 				}
 
+				const tourneyMatchesById = indexFirstBy(tourneyMatches, match => match.matchId);
+
 				for (let i = 0; i < tourneyScores.length; i++) {
-					let match = tourneyMatches.find(match => match.matchId === tourneyScores[i].matchId);
+					let match = tourneyMatchesById.get(tourneyScores[i].matchId);
 
 					tourneyScores[i].matchName = match.matchName;
 					tourneyScores[i].matchStartDate = new Date(match.matchStartDate);
@@ -1344,3 +1347,14 @@ module.exports = {
 		}
 	},
 };
+
+function indexFirstBy(list, keyFn) {
+	const map = new Map();
+	for (const item of list) {
+		const key = keyFn(item);
+		if (!map.has(key)) {
+			map.set(key, item);
+		}
+	}
+	return map;
+}
