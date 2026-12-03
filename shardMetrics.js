@@ -9,6 +9,8 @@
 //               shard_last_report_age_seconds growing is the clearest "this shard is hung" signal.
 
 const { performance } = require('perf_hooks');
+const { Worker } = require('worker_threads');
+const path = require('path');
 
 const REPORT_INTERVAL_MS = 15000;
 const LAG_TICK_MS = 100;
@@ -27,7 +29,51 @@ function sendToManager(message) {
 	}
 }
 
-function startShardReporter(client) {
+
+// Starts the watchdog thread (see shardWatchdog.js) and returns a function that has to be called regularly
+// by the main thread to show that it is alive.
+// Optional environment variables:
+//   SHARD_STALL_MS                   stall detection threshold, default 5000
+//   SHARD_HEAP_PROFILE_RSS_MB        RSS in MiB that logs the top allocation sites of the live heap, default 1000, 0 = off
+//   SHARD_HEAP_SNAPSHOT_RSS_MB       RSS in MiB that writes a full heap snapshot, default 0 = off (needs lots of extra memory)
+//   SHARD_DIAG_DIR                   output folder, default ./heapSnapshots (already gitignored)
+function startStallWatchdog(shardId) {
+	const sharedBuffer = new SharedArrayBuffer(8);
+	const heartbeat = new BigInt64Array(sharedBuffer);
+	const beat = () => Atomics.store(heartbeat, 0, BigInt(Date.now()));
+
+	beat();
+
+	try {
+		const worker = new Worker(path.join(__dirname, 'shardWatchdog.js'), {
+			workerData: {
+				sharedBuffer: sharedBuffer,
+				shardId: shardId,
+				stallMs: parseInt(process.env.SHARD_STALL_MS) || 5000,
+				sampleIntervalMs: 5000,
+				maxSamplesPerStall: 6,
+				heapProfileRssMb: process.env.SHARD_HEAP_PROFILE_RSS_MB === undefined ? 1000 : parseInt(process.env.SHARD_HEAP_PROFILE_RSS_MB) || 0,
+				heapSnapshotRssMb: parseInt(process.env.SHARD_HEAP_SNAPSHOT_RSS_MB) || 0,
+				outDir: process.env.SHARD_DIAG_DIR || path.join(__dirname, 'heapSnapshots'),
+			},
+		});
+
+		worker.on('error', (e) => {
+			// eslint-disable-next-line no-console
+			console.warn('shardMetrics.js | watchdog thread crashed', e.message);
+		});
+
+		// The watchdog must never keep the shard alive on its own
+		worker.unref();
+	} catch (e) {
+		// eslint-disable-next-line no-console
+		console.warn('shardMetrics.js | could not start watchdog thread', e.message);
+	}
+
+	return beat;
+}
+
+function startShardReporterUnsafe(client) {
 	const getShardId = () => {
 		if (client.shard && Array.isArray(client.shard.ids) && client.shard.ids.length) {
 			return client.shard.ids[0];
@@ -40,10 +86,13 @@ function startShardReporter(client) {
 	let lastTick = performance.now();
 	let maxLagMs = 0;
 
+	const beat = startStallWatchdog(getShardId());
+
 	setInterval(() => {
 		const now = performance.now();
 		maxLagMs = Math.max(maxLagMs, now - lastTick - LAG_TICK_MS);
 		lastTick = now;
+		beat();
 	}, LAG_TICK_MS);
 
 	// Track broadcastEval calls that have not settled yet
@@ -66,7 +115,11 @@ function startShardReporter(client) {
 			}
 
 			const settle = () => pendingBroadcasts.delete(id);
-			promise.then(settle, settle);
+			if (promise && typeof promise.then === 'function') {
+				promise.then(settle, settle);
+			} else {
+				settle();
+			}
 
 			return promise;
 		};
@@ -92,6 +145,15 @@ function startShardReporter(client) {
 	});
 
 	setInterval(() => {
+		try {
+			report();
+		} catch (e) {
+			// eslint-disable-next-line no-console
+			console.warn('shardMetrics.js | report failed', e.message);
+		}
+	}, REPORT_INTERVAL_MS);
+
+	function report() {
 		let osuApiBlocked = 0;
 		try {
 			const osu = require('node-osu');
@@ -123,10 +185,20 @@ function startShardReporter(client) {
 		});
 
 		maxLagMs = 0;
-	}, REPORT_INTERVAL_MS);
+	}
 }
 
-function registerManagerMetrics({ promClient, register, DBProcessQueue }) {
+// A failure in the diagnostics must never take a shard down
+function startShardReporter(client) {
+	try {
+		startShardReporterUnsafe(client);
+	} catch (e) {
+		// eslint-disable-next-line no-console
+		console.warn('shardMetrics.js | could not start the shard reporter', e.message);
+	}
+}
+
+function registerManagerMetricsUnsafe({ promClient, register, DBProcessQueue }) {
 	const { Op } = require('sequelize');
 
 	// shardId -> time of the last report
@@ -225,6 +297,27 @@ function registerManagerMetrics({ promClient, register, DBProcessQueue }) {
 	}
 
 	return { handleMessage };
+}
+
+function registerManagerMetrics(options) {
+	try {
+		const metrics = registerManagerMetricsUnsafe(options);
+
+		return {
+			handleMessage(message) {
+				try {
+					return metrics.handleMessage(message);
+				} catch (e) {
+					return false;
+				}
+			},
+		};
+	} catch (e) {
+		// eslint-disable-next-line no-console
+		console.warn('shardMetrics.js | could not register the shard metrics', e.message);
+
+		return { handleMessage() { return false; } };
+	}
 }
 
 module.exports = { startShardReporter, registerManagerMetrics };
