@@ -309,24 +309,28 @@ async function getBeatmap(interaction, beatmap, tournament, accuracy) {
 		],
 	});
 
-	// populate mapScores with matchName and matchStartDate
-	for (let i = 0; i < mapGames.length; i++) {
-		if (matchData[0] && mapGames[i].matchId === matchData[0].matchId) {
-			mapGames[i].matchName = matchData[0].matchName;
-			mapGames[i].acronym = matchData[0].acronym;
-			mapGames[i].matchStartDate = matchData[0].matchStartDate;
+	// populate mapGames with matchName and matchStartDate
+	// (lookup by matchId; games without a stored match are dropped instead of looping forever)
+	const matchDataById = new Map();
+	for (const match of matchData) {
+		if (!matchDataById.has(match.matchId)) {
+			matchDataById.set(match.matchId, match);
+		}
+	}
 
-			// if acronym starts with MOTD, remove it from mapScores
-			if (mapGames[i].acronym === 'MOTD') {
-				mapGames.splice(i, 1);
-				i--;
-			}
+	for (let i = 0; i < mapGames.length; i++) {
+		const match = matchDataById.get(mapGames[i].matchId);
+
+		// no match stored for this game or acronym starts with MOTD: remove it from mapGames
+		if (!match || match.acronym === 'MOTD') {
+			mapGames.splice(i, 1);
+			i--;
 			continue;
 		}
 
-		// remove matchData entry if matchId is not the same as the current one
-		matchData.shift();
-		i--;
+		mapGames[i].matchName = match.matchName;
+		mapGames[i].acronym = match.acronym;
+		mapGames[i].matchStartDate = match.matchStartDate;
 	}
 
 	let tournaments = [];
