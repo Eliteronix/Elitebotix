@@ -4796,7 +4796,8 @@ module.exports = {
 		const Sequelize = require('sequelize');
 		// Automatically add missing players to the database
 		let existingUsers = await DBDiscordUsers.findAll({
-			attributes: ['osuUserId']
+			attributes: ['osuUserId'],
+			raw: true,
 		});
 
 		existingUsers = existingUsers.map(user => user.osuUserId);
@@ -4814,7 +4815,8 @@ module.exports = {
 					[Op.notIn]: existingUsers
 				}
 			},
-			group: ['osuUserId']
+			group: ['osuUserId'],
+			raw: true,
 		});
 
 		missingUsers = missingUsers.map(user => user.osuUserId);
@@ -4838,9 +4840,9 @@ module.exports = {
 			await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Created ${iterator} missing users`);
 		}
 
-		//Only clean up during the night
+		// Only clean up once per night (this function runs hourly and the queries below are very heavy for shard 0)
 		let date = new Date();
-		if (date.getUTCHours() > 6 && !manually) {
+		if (date.getUTCHours() !== 0 && !manually) {
 			return;
 		}
 
@@ -4856,6 +4858,7 @@ module.exports = {
 			},
 			group: ['matchId', 'beatmapId'],
 			order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
+			raw: true,
 		});
 
 		let matchIds = [...new Set(mostplayed.map(item => item.matchId))];
@@ -4871,7 +4874,8 @@ module.exports = {
 					[Op.in]: matchMakingAcronyms
 				},
 			},
-			group: ['matchId']
+			group: ['matchId'],
+			raw: true,
 		});
 
 		let matchMakingMatchIds = [...new Set(matchMakingMatchData.map(item => item.matchId))];
@@ -4893,10 +4897,11 @@ module.exports = {
 			},
 			group: ['beatmapId'],
 			order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
+			raw: true,
 		});
 
 		// Filter out maps that have less than 250 plays
-		let popular = mostplayed.filter(map => map.dataValues.playcount > 250);
+		let popular = mostplayed.filter(map => map.playcount > 250);
 		popular = popular.map(map => map.beatmapId.toString());
 
 		// Update beatmap data
@@ -4934,7 +4939,7 @@ module.exports = {
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Marked ${update[0]} new beatmaps as popular`);
 
 		// Filter out maps that have less than 100 plays
-		let usedOften = mostplayed.filter(map => map.dataValues.playcount > 100);
+		let usedOften = mostplayed.filter(map => map.playcount > 100);
 		usedOften = usedOften.map(map => map.beatmapId.toString());
 
 		// Update beatmap data
@@ -5289,7 +5294,8 @@ module.exports = {
 		// Get all gameIds
 		let gameIds = await DBOsuMultiGameScores.findAll({
 			attributes: ['gameId'],
-			group: ['gameId']
+			group: ['gameId'],
+			raw: true,
 		});
 
 		gameIds = [...new Set(gameIds.map(score => score.gameId))];
@@ -5308,7 +5314,8 @@ module.exports = {
 		// Get all matchIds
 		matchIds = await DBOsuMultiGames.findAll({
 			attributes: ['matchId'],
-			group: ['matchId']
+			group: ['matchId'],
+			raw: true,
 		});
 
 		matchIds = [...new Set(matchIds.map(game => game.matchId))];
