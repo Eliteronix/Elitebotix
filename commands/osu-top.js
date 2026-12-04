@@ -1371,7 +1371,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 	let refreshMessageDate = new Date();
 	let refreshMessage = null;
 	const displayName = username || osuUserId;
-	const totalScores = multiScores.length;
+	let totalScores = multiScores.length;
 	let calculatedScores = 0;
 
 	//Translate the scores to bancho scores
@@ -1458,10 +1458,30 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 		}
 	});
 
+	totalScores = multiScores.length;
+	calculatedScores = 0;
+
 	for (let i = 0; i < multiScores.length; i++) {
+		if (refreshMessageDate.getTime() + 60000 < new Date().getTime()) {
+			const refreshText = `Populating beatmaps for ${displayName}'s scores, this may take a while... (${calculatedScores}/${totalScores})`;
+			try {
+				if (!refreshMessage) {
+					refreshMessage = await interaction.followUp(refreshText);
+				} else {
+					await refreshMessage.edit(refreshText);
+				}
+			} catch (err) {
+				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message') {
+					console.error(err);
+				}
+			}
+			refreshMessageDate = new Date();
+		}
 		let dbBeatmap = (dbBeatmapsById || (dbBeatmapsById = indexFirstBy(dbBeatmaps, dbBeatmap => parseInt(dbBeatmap.beatmapId)))).get(multiScores[i].beatmapId);
 
 		multiScores[i].beatmap = await getOsuBeatmap({ beatmapId: multiScores[i].beatmapId, beatmap: dbBeatmap });
+
+		calculatedScores++;
 
 		if (mixed) {
 			if (!multiScores[i].beatmap || multiScores[i].beatmap.approvalStatus !== 'Approved' && multiScores[i].beatmap.approvalStatus !== 'Ranked') {
@@ -1490,6 +1510,10 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 		}
 	}
 
+	if (refreshMessage) {
+		await refreshMessage.edit(`Populated beatmaps for ${displayName}'s scores (${calculatedScores}/${totalScores})`).catch(() => { });
+	}
+
 	let unrankedBonusPP = 416.6667 * (1 - (Math.pow(0.9994, beatmapSets.length)));
 	let rankedBonusPP = 416.6667 * (1 - (Math.pow(0.9994, rankedBeatmapSets.length)));
 
@@ -1514,13 +1538,23 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 	return data;
 }
 
-function indexFirstBy(list, keyFn) {
-	const map = new Map();
-	for (const item of list) {
-		const key = keyFn(item);
-		if (!map.has(key)) {
-			map.set(key, item);
-		}
-	}
-	return map;
-}
+function indexFirstBy(list, keyFn) {
+
+	const map = new Map();
+
+	for (const item of list) {
+
+		const key = keyFn(item);
+
+		if (!map.has(key)) {
+
+			map.set(key, item);
+
+		}
+
+	}
+
+	return map;
+
+}
+

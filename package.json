@@ -31,7 +31,7 @@
 		"pg": "^8.23.1",
 		"pg-hstore": "^2.3.4",
 		"prom-client": "^14.1.1",
-		"rosu-pp-js": "^3.0.0",
+		"rosu-pp-js": "^4.0.1",
 		"sequelize": "^6.26.0",
 		"sqlite3": "^5.1.7",
 		"tmi.js": "^1.8.5",

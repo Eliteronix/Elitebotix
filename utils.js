@@ -2889,9 +2889,9 @@ module.exports = {
 		}
 
 		let lastRework = new Date();
-		lastRework.setUTCFullYear(2025);
-		lastRework.setUTCMonth(10);
-		lastRework.setUTCDate(2);
+		lastRework.setUTCFullYear(2026);
+		lastRework.setUTCMonth(8);
+		lastRework.setUTCDate(1);
 		lastRework.setUTCHours(0);
 
 		let lastMonth = new Date();
