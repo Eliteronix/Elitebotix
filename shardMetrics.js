@@ -14,6 +14,8 @@ const path = require('path');
 
 const REPORT_INTERVAL_MS = 15000;
 const LAG_TICK_MS = 100;
+const BROADCAST_SLOW_MS = 5 * 60 * 1000;     // log broadcastEval calls pending longer than this
+const BROADCAST_TIMEOUT_MS = 30 * 60 * 1000; // reject them after this, a call to an exited shard never settles
 
 // Gateway related events of the discord.js Client that are counted per shard
 const GATEWAY_EVENTS = ['shardDisconnect', 'shardReconnecting', 'shardResume', 'shardError', 'invalidated'];
@@ -73,6 +75,17 @@ function startStallWatchdog(shardId) {
 	return beat;
 }
 
+// The first few stack frames outside of this file, to tell which code started a broadcastEval
+function getBroadcastCaller() {
+	return (new Error().stack || '')
+		.split('\n')
+		.slice(1)
+		.filter(line => !line.includes('shardMetrics.js'))
+		.slice(0, 3)
+		.map(line => line.trim().replace(/^at (async )?/, ''))
+		.join(' <- ') || 'unknown';
+}
+
 function startShardReporterUnsafe(client) {
 	const getShardId = () => {
 		if (client.shard && Array.isArray(client.shard.ids) && client.shard.ids.length) {
@@ -104,7 +117,9 @@ function startShardReporterUnsafe(client) {
 
 		client.shard.broadcastEval = (...args) => {
 			const id = ++nextBroadcastId;
-			pendingBroadcasts.set(id, Date.now());
+			const startedAt = Date.now();
+			const caller = getBroadcastCaller();
+			pendingBroadcasts.set(id, startedAt);
 
 			let promise;
 			try {
@@ -114,15 +129,55 @@ function startShardReporterUnsafe(client) {
 				throw e;
 			}
 
-			const settle = () => pendingBroadcasts.delete(id);
-			if (promise && typeof promise.then === 'function') {
-				promise.then(settle, settle);
-			} else {
-				settle();
+			if (!promise || typeof promise.then !== 'function') {
+				pendingBroadcasts.delete(id);
+				return promise;
 			}
 
-			return promise;
+			return watchBroadcast(promise, id, startedAt, caller);
 		};
+	}
+
+	function watchBroadcast(promise, id, startedAt, caller) {
+		const label = `[${getShardId()}] broadcastEval #${id} from ${caller}`;
+		let wasSlow = false;
+
+		return new Promise((resolve, reject) => {
+			const slowTimer = setTimeout(() => {
+				wasSlow = true;
+				// eslint-disable-next-line no-console
+				console.warn(`${label} still pending after ${BROADCAST_SLOW_MS / 60000} minutes`);
+			}, BROADCAST_SLOW_MS);
+
+			const timeoutTimer = setTimeout(() => {
+				pendingBroadcasts.delete(id);
+				// eslint-disable-next-line no-console
+				console.warn(`${label} timed out after ${BROADCAST_TIMEOUT_MS / 60000} minutes`);
+				reject(new Error(`broadcastEval timed out (${caller})`));
+			}, BROADCAST_TIMEOUT_MS);
+
+			slowTimer.unref();
+			timeoutTimer.unref();
+
+			const settle = () => {
+				clearTimeout(slowTimer);
+				clearTimeout(timeoutTimer);
+				pendingBroadcasts.delete(id);
+
+				if (wasSlow) {
+					// eslint-disable-next-line no-console
+					console.warn(`${label} settled after ${Math.round((Date.now() - startedAt) / 1000)}s`);
+				}
+			};
+
+			promise.then(result => {
+				settle();
+				resolve(result);
+			}, error => {
+				settle();
+				reject(error);
+			});
+		});
 	}
 
 	// Gateway events

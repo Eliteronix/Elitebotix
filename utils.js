@@ -5751,8 +5751,7 @@ module.exports = {
 			console.log('Broadcasting utils.js updateCurrentMatchesChannel to shards...');
 		}
 
-		// eslint-disable-next-line no-empty-pattern
-		client.shard.broadcastEval(async (c, { }) => {
+		client.shard.broadcastEval(async (c) => {
 			let textChannelId = '1089269685259866242';
 			if (process.env.SERVER === 'Dev') {
 				textChannelId = '1089272362869985390';
@@ -5763,107 +5762,131 @@ module.exports = {
 				return;
 			}
 
-			const { DBProcessQueue } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\dbObjects`);
-			const { getOsuPlayerName } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\utils`);
-			const sequelize = require('sequelize');
-
-			let existingQueueTasks = await DBProcessQueue.findAll({
-				attributes: ['additions', [sequelize.col('createdat'), 'createdAt']],
-				where: {
-					task: 'importMatch',
-				},
-			});
-
-			let matches = [];
-
-			for (let i = 0; i < existingQueueTasks.length; i++) {
-				let args = existingQueueTasks[i].additions.split(';');
-
-				let tourneyMatch = parseInt(args[1]);
-
-				if (tourneyMatch === 0) {
-					existingQueueTasks.splice(i, 1);
-					i--;
-					continue;
-				}
-
-				let matchId = args[0];
-
-				let matchCreation = args[2];
-
-				let matchName = args[3];
-
-				if (!matchName) {
-					existingQueueTasks.splice(i, 1);
-					i--;
-					continue;
-				}
-
-				let players = '';
-
-				if (args[4]) {
-					players = args[4].split(',');
-
-					for (let j = 0; j < players.length; j++) {
-						let playerName = await getOsuPlayerName(players[j]);
-
-						if (playerName) {
-							players[j] = `[${playerName}](<https://osu.ppy.sh/users/${players[j]}>)`;
-						} else {
-							players[j] = `[${players[j]}](<https://osu.ppy.sh/users/${players[j]}>)`;
-						}
-					}
-
-					players = ` - Players: ${players.join(', ')}`;
-				}
-
-				if (matchName.toLowerCase().includes('qualifiers')) {
-					matchId = 'XXXXXXXXX';
-				}
-
-				matches.push({
-					content: `<t:${matchCreation / 1000}:R> - [${matchName}](<https://osu.ppy.sh/mp/${matchId}>)${players}`,
-					start: `<t:${matchCreation / 1000}:R> - [${matchName}](<https://osu.ppy.sh/mp/${matchId}>)`,
-				});
+			// Only one update at a time. Calls arriving during a run lead to a single follow-up run.
+			// A run older than 30 minutes is considered dead.
+			if (c.currentMatchesUpdateStarted && Date.now() - c.currentMatchesUpdateStarted < 30 * 60 * 1000) {
+				c.currentMatchesUpdateRequested = true;
+				return;
 			}
 
-			// Get all messages and delete those that arent in the matchMessageStarts array
-			let messages = await textChannel.messages.fetch({ limit: 100 });
+			const updateChannel = async () => {
+				const { DBProcessQueue } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\dbObjects`);
+				const { getOsuPlayerName } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\utils`);
+				const sequelize = require('sequelize');
 
-			let messagesToDelete = messages.filter(message => !matches.map(match => match.start.toLowerCase()).includes(message.content.replace(/>\).+/gm, '>)').toLowerCase()));
+				let existingQueueTasks = await DBProcessQueue.findAll({
+					attributes: ['additions', [sequelize.col('createdat'), 'createdAt']],
+					where: {
+						task: 'importMatch',
+					},
+				});
 
-			messagesToDelete.forEach(async (message) => {
-				try {
-					await message.delete();
-				} catch (error) {
-					if (error.message !== 'Unknown Message') {
-						console.error('Error deleting message in updateCurrentMatchesChannel utils.js', error);
+				let matches = [];
+
+				for (let i = 0; i < existingQueueTasks.length; i++) {
+					let args = existingQueueTasks[i].additions.split(';');
+
+					let tourneyMatch = parseInt(args[1]);
+
+					if (tourneyMatch === 0) {
+						existingQueueTasks.splice(i, 1);
+						i--;
+						continue;
 					}
-				}
-			});
 
-			// Send new messages if there are any missing
-			if (matches.length > 0) {
-				for (let i = 0; i < matches.length; i++) {
-					if (!messages.map(message => message.content.replace(/>\).+/gm, '>)').toLowerCase()).includes(matches[i].start.toLowerCase())) {
-						await textChannel.send({ content: matches[i].content, allowedMentions: { 'users': [] } });
-					} else {
-						let message = messages.find(m => m.content.replace(/>\).+/gm, '>)').toLowerCase() === matches[i].start.toLowerCase());
-						if (message && message.content !== matches[i].content) {
-							try {
-								await message.edit(matches[i].content);
-							} catch (error) {
-								if (error.message !== 'Unknown Message') {
-									console.error('Error editing message in updateCurrentMatchesChannel utils.js', error);
+					let matchId = args[0];
+
+					let matchCreation = args[2];
+
+					let matchName = args[3];
+
+					if (!matchName) {
+						existingQueueTasks.splice(i, 1);
+						i--;
+						continue;
+					}
+
+					let players = '';
+
+					if (args[4]) {
+						players = args[4].split(',');
+
+						for (let j = 0; j < players.length; j++) {
+							let playerName = await getOsuPlayerName(players[j]);
+
+							if (playerName) {
+								players[j] = `[${playerName}](<https://osu.ppy.sh/users/${players[j]}>)`;
+							} else {
+								players[j] = `[${players[j]}](<https://osu.ppy.sh/users/${players[j]}>)`;
+							}
+						}
+
+						players = ` - Players: ${players.join(', ')}`;
+					}
+
+					if (matchName.toLowerCase().includes('qualifiers')) {
+						matchId = 'XXXXXXXXX';
+					}
+
+					matches.push({
+						content: `<t:${matchCreation / 1000}:R> - [${matchName}](<https://osu.ppy.sh/mp/${matchId}>)${players}`,
+						start: `<t:${matchCreation / 1000}:R> - [${matchName}](<https://osu.ppy.sh/mp/${matchId}>)`,
+					});
+				}
+
+				// Get all messages and delete those that arent in the matchMessageStarts array
+				let messages = await textChannel.messages.fetch({ limit: 100 });
+
+				let messagesToDelete = messages.filter(message => !matches.map(match => match.start.toLowerCase()).includes(message.content.replace(/>\).+/gm, '>)').toLowerCase()));
+
+				messagesToDelete.forEach(async (message) => {
+					try {
+						await message.delete();
+					} catch (error) {
+						if (error.message !== 'Unknown Message') {
+							console.error('Error deleting message in updateCurrentMatchesChannel utils.js', error);
+						}
+					}
+				});
+
+				// Send new messages if there are any missing
+				if (matches.length > 0) {
+					for (let i = 0; i < matches.length; i++) {
+						if (!messages.map(message => message.content.replace(/>\).+/gm, '>)').toLowerCase()).includes(matches[i].start.toLowerCase())) {
+							await textChannel.send({ content: matches[i].content, allowedMentions: { 'users': [] } });
+						} else {
+							let message = messages.find(m => m.content.replace(/>\).+/gm, '>)').toLowerCase() === matches[i].start.toLowerCase());
+							if (message && message.content !== matches[i].content) {
+								try {
+									await message.edit(matches[i].content);
+								} catch (error) {
+									if (error.message !== 'Unknown Message') {
+										console.error('Error editing message in updateCurrentMatchesChannel utils.js', error);
+									}
 								}
 							}
 						}
 					}
+				} else {
+					await textChannel.send('There are currently no matches in progress!');
 				}
-			} else {
-				await textChannel.send('There are currently no matches in progress!');
+			};
+
+			const started = Date.now();
+			c.currentMatchesUpdateStarted = started;
+
+			try {
+				do {
+					c.currentMatchesUpdateRequested = false;
+					await updateChannel();
+				} while (c.currentMatchesUpdateRequested && c.currentMatchesUpdateStarted === started);
+			} finally {
+				if (c.currentMatchesUpdateStarted === started) {
+					c.currentMatchesUpdateStarted = null;
+				}
 			}
-		}, { context: {} });
+		// The unique value keeps discord.js from merging this call with one that is still running
+		}, { context: { requestId: `${Date.now()}-${Math.random()}` } });
 	},
 	async createNewForumPostRecords(client) {
 		await module.exports.awaitWebRequestPermission('https://osu.ppy.sh/community/forums/55', client);
