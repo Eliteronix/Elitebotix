@@ -2884,7 +2884,8 @@ module.exports = {
 
 		let dbBeatmap = null;
 
-		if (input.beatmap && modBits === parseInt(input.beatmap.mods)) {
+		// Only reuse a passed beatmap if it was loaded with its timestamp, otherwise load it from the database
+		if (input.beatmap && modBits === parseInt(input.beatmap.mods) && (input.beatmap.updatedAt ?? input.beatmap.updatedat)) {
 			dbBeatmap = input.beatmap;
 		}
 
@@ -2955,11 +2956,15 @@ module.exports = {
 					break;
 				}
 
+				// The model names the attribute updatedat, some queries alias it to updatedAt
+				const timestamp = dbBeatmap && (dbBeatmap.updatedAt ?? dbBeatmap.updatedat);
+				const lastUpdate = timestamp ? new Date(timestamp) : null;
+
 				if (!dbBeatmap
 					|| forceUpdate
-					|| dbBeatmap && dbBeatmap.updatedAt < lastRework //If reworked
+					|| dbBeatmap && lastUpdate && lastUpdate < lastRework //If reworked
 					|| dbBeatmap && dbBeatmap.approvalStatus === 'Qualified'
-					|| dbBeatmap && dbBeatmap.approvalStatus !== 'Ranked' && dbBeatmap.approvalStatus !== 'Approved' && (!dbBeatmap.updatedAt || dbBeatmap.updatedAt.getTime() < lastMonth.getTime()) //Update if old non-ranked map
+					|| dbBeatmap && dbBeatmap.approvalStatus !== 'Ranked' && dbBeatmap.approvalStatus !== 'Approved' && (!lastUpdate || lastUpdate < lastMonth) //Update if old non-ranked map
 					|| dbBeatmap && (dbBeatmap.approvalStatus === 'Ranked' || dbBeatmap.approvalStatus === 'Approved') && (!dbBeatmap.starRating || !dbBeatmap.maxCombo || dbBeatmap.starRating == 0 || !dbBeatmap.mode)) { //Always update ranked maps if values are missing
 
 					const osuApi = new osu.Api(process.env.OSUTOKENV1, {
@@ -3104,7 +3109,7 @@ module.exports = {
 								dbBeatmap.notDownloadable = notDownloadable;
 								dbBeatmap.audioUnavailable = audioUnavailable;
 								dbBeatmap.hash = beatmaps[0].hash;
-								dbBeatmap.changed('updatedAt', true);
+								dbBeatmap.changed('updatedat', true);
 								await dbBeatmap.save();
 							} else { // Map has to be added new
 								//Get the tourney map flags
@@ -3209,7 +3214,7 @@ module.exports = {
 							//Map is already saved; Delay next check until 7 days
 							if (dbBeatmap && error.message === 'Not found') {
 								dbBeatmap.approvalStatus = 'Not found';
-								dbBeatmap.changed('updatedAt', true);
+								dbBeatmap.changed('updatedat', true);
 								await dbBeatmap.save();
 							} else if (error.message === 'Not found') { // Map has to be added new
 								dbBeatmap = await DBOsuBeatmaps.create({

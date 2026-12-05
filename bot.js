@@ -411,7 +411,7 @@ async function resetImportMatches() {
 		let date = new Date();
 		date.setMinutes(date.getMinutes() - 5);
 
-		if (task && task.updatedat < date) {
+		if (task && task.get('updatedAt') < date) {
 			task.beingExecuted = false;
 			await task.save();
 			// eslint-disable-next-line no-console
