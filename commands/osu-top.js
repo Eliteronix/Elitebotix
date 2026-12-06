@@ -1229,6 +1229,7 @@ async function drawTopPlays(input, server, mode, interaction, sorting, showLimit
 	if (server === 'tournaments' || server === 'mixed') {
 		let discordUsers = await DBDiscordUsers.findAll({
 			attributes: ['osuPP', 'taikoPP', 'catchPP', 'maniaPP', 'osuRank'],
+			raw: true, // plain objects: building a model instance for every user blocks the event loop
 		});
 
 		//Find the closest users to the PP values

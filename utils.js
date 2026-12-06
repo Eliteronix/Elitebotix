@@ -4800,31 +4800,17 @@ module.exports = {
 	async cleanUpDuplicateEntries(client, manually) {
 		const Sequelize = require('sequelize');
 		// Automatically add missing players to the database
-		let existingUsers = await DBDiscordUsers.findAll({
-			attributes: ['osuUserId'],
-			raw: true,
-		});
+		// Done inside the database: passing every known user id as a NOT IN list is very heavy
+		const missingUserRows = await DBOsuMultiGameScores.sequelize.query(
+			`SELECT DISTINCT s.osuuserid AS "osuUserId"
+			FROM dbosumultigamescores s
+			WHERE s.osuuserid IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM dbdiscordusers u WHERE u.osuuserid = s.osuuserid::text)
+			LIMIT 500`,
+			{ type: Sequelize.QueryTypes.SELECT }
+		);
 
-		existingUsers = existingUsers.map(user => user.osuUserId);
-
-		// Remove null values
-		existingUsers = existingUsers.filter(user => user !== null);
-
-		// Postgres compares against a bigint column, so keep only numeric IDs
-		existingUsers = existingUsers.filter(user => /^\d+$/.test(String(user)));
-
-		let missingUsers = await DBOsuMultiGameScores.findAll({
-			attributes: ['osuUserId'],
-			where: {
-				osuUserId: {
-					[Op.notIn]: existingUsers
-				}
-			},
-			group: ['osuUserId'],
-			raw: true,
-		});
-
-		missingUsers = missingUsers.map(user => user.osuUserId);
+		let missingUsers = missingUserRows.map(user => user.osuUserId);
 
 		if (missingUsers.length) {
 			await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `${missingUsers.length} missing users found`);
@@ -5296,43 +5282,19 @@ module.exports = {
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleted} mappacks older than 4 weeks`);
 
-		// Get all gameIds
-		let gameIds = await DBOsuMultiGameScores.findAll({
-			attributes: ['gameId'],
-			group: ['gameId'],
-			raw: true,
-		});
-
-		gameIds = [...new Set(gameIds.map(score => score.gameId))];
-
-		// Delete all games that don't occur in the list
-		deleted = await DBOsuMultiGames.destroy({
-			where: {
-				gameId: {
-					[Op.notIn]: gameIds
-				}
-			}
-		});
+		// Delete all games that don't have scores (inside the database instead of a huge NOT IN list)
+		[, deleted] = await DBOsuMultiGames.sequelize.query(
+			`DELETE FROM dbosumultigames g
+			WHERE NOT EXISTS (SELECT 1 FROM dbosumultigamescores s WHERE s.gameid = g.gameid)`
+		).then(([rows, meta]) => [rows, meta.rowCount]);
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleted} games that don't have scores`);
 
-		// Get all matchIds
-		matchIds = await DBOsuMultiGames.findAll({
-			attributes: ['matchId'],
-			group: ['matchId'],
-			raw: true,
-		});
-
-		matchIds = [...new Set(matchIds.map(game => game.matchId))];
-
-		// Delete all matches that don't occur in the list
-		deleted = await DBOsuMultiMatches.destroy({
-			where: {
-				matchId: {
-					[Op.notIn]: matchIds
-				}
-			}
-		});
+		// Delete all matches that don't have games
+		[, deleted] = await DBOsuMultiMatches.sequelize.query(
+			`DELETE FROM dbosumultimatches m
+			WHERE NOT EXISTS (SELECT 1 FROM dbosumultigames g WHERE g.matchid = m.matchid)`
+		).then(([rows, meta]) => [rows, meta.rowCount]);
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Deleted ${deleted} matches that don't have games`);
 
