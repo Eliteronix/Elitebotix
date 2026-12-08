@@ -6948,14 +6948,15 @@ module.exports = {
 									}
 								});
 
-								for (let j = 0; j < multiScores.length; j++) {
-									let match = multiMatches.find(match => match.matchId === multiScores[j].matchId);
-
-									if (multiScores[j].teamType === 3 || multiScores[j].teamType === 1 || !match) {
-										multiScores.splice(j, 1);
-										j--;
+								// Look the matches up in a map and filter once. A find and a splice per score are very slow for thousands of scores
+								const multiMatchesById = new Map();
+								for (const multiMatch of multiMatches) {
+									if (!multiMatchesById.has(multiMatch.matchId)) {
+										multiMatchesById.set(multiMatch.matchId, multiMatch);
 									}
 								}
+
+								multiScores = multiScores.filter(score => score.teamType !== 3 && score.teamType !== 1 && multiMatchesById.has(score.matchId));
 
 								let beatmaps = await DBOsuBeatmaps.findAll({
 									attributes: [
@@ -6979,6 +6980,17 @@ module.exports = {
 								});
 
 								//Translate the scores to bancho scores
+								// (the beatmaps are looked up in a map, a find per score would read the attributes of every beatmap again and again)
+								const beatmapsById = new Map();
+								for (const dbBeatmap of beatmaps) {
+									const key = String(dbBeatmap.beatmapId);
+
+									if (!beatmapsById.has(key)) {
+										beatmapsById.set(key, dbBeatmap);
+									}
+								}
+
+								const translatedScores = [];
 								for (let j = 0; j < multiScores.length; j++) {
 									if (parseInt(multiScores[j].gameRawMods) % 2 === 1) {
 										multiScores[j].gameRawMods = parseInt(multiScores[j].gameRawMods) - 1;
@@ -6988,31 +7000,34 @@ module.exports = {
 										multiScores[j].rawMods = parseInt(multiScores[j].rawMods) - 1;
 									}
 
-									multiScores[j].dbBeatmap = beatmaps.find(beatmap => beatmap.beatmapId == String(multiScores[j].beatmapId));
+									multiScores[j].dbBeatmap = beatmapsById.get(String(multiScores[j].beatmapId));
 
-									multiScores[j] = await multiToBanchoScore(multiScores[j], c);
+									const banchoScore = await multiToBanchoScore(multiScores[j], c);
 
-									if (!multiScores[j].pp || parseFloat(multiScores[j].pp) > 2000 || !parseFloat(multiScores[j].pp)) {
-										multiScores.splice(j, 1);
-										j--;
+									if (!banchoScore.pp || parseFloat(banchoScore.pp) > 2000 || !parseFloat(banchoScore.pp)) {
 										continue;
 									}
+
+									translatedScores.push(banchoScore);
 								}
+
+								multiScores = translatedScores;
 
 								//Sort the scores by pp descending
 								multiScores.sort((a, b) => {
 									return parseFloat(b.pp) - parseFloat(a.pp);
 								});
 
-								//Remove duplicates by beatmapId
-								for (let j = 0; j < multiScores.length; j++) {
-									for (let k = j + 1; k < multiScores.length; k++) {
-										if (multiScores[j].beatmapId === multiScores[k].beatmapId) {
-											multiScores.splice(k, 1);
-											k--;
-										}
+								//Remove duplicates by beatmapId, the first (highest pp) score of a beatmap stays
+								const seenBeatmapIds = new Set();
+								multiScores = multiScores.filter(score => {
+									if (seenBeatmapIds.has(score.beatmapId)) {
+										return false;
 									}
-								}
+
+									seenBeatmapIds.add(score.beatmapId);
+									return true;
+								});
 
 								//Feed the scores into the array
 								let scores = [];

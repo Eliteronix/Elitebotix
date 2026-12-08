@@ -56,6 +56,9 @@ const TOP_ERRORS_IN_DETAILS = 40;
 // Lines of the normal output log that count as problems (the error log counts completely)
 const PROBLEM_REGEX = /error|exception|unhandled|rejection|failed|timeout|timed out|slow .* GC|heartbeat problem|still pending after|could not/i;
 const GATEWAY_EVENT_REGEX = /\[(\d+)\] gateway event (\w+)/;
+const SHARD_START_REGEX = /Shard (\d+) is ready with PID/;
+// Messages that are no problems by themselves (node prints the first one when a process with an attached inspector exits)
+const IGNORED_REGEX = /Waiting for the debugger to disconnect/;
 const OSU_PAUSE_REGEX = /locally paused after rate limit|rate limited \(429\), pausing/i;
 
 function parseTimestamp(line) {
@@ -106,7 +109,14 @@ async function* readEntries(file, mtimeMs) {
 
 		const timestamp = parseTimestamp(line);
 
-		if (timestamp === null && current && (/^\s/.test(line) || line.startsWith('}'))) {
+		// The bot writes a timestamp in front of every line, also in front of stack trace lines. Those belong to the
+		// entry before, which can be seen on what follows the timestamp: indentation or a closing bracket.
+		const rest = line.replace(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?:?/, '');
+		const isContinuation = timestamp === null
+			? /^\s/.test(line) || line.startsWith('}')
+			: /^ {2,}|^\t|^ ?[}\])]/.test(rest);
+
+		if (isContinuation && current) {
 			if (current.lines.length < 12) {
 				current.lines.push(line);
 			}
@@ -175,7 +185,7 @@ function findLogFiles(appName) {
 }
 
 async function analyzePm2Logs() {
-	const result = { apps: new Map(), gatewayEvents: new Map(), osuPauses: 0, missingDir: !fs.existsSync(PM2_LOG_DIR) };
+	const result = { apps: new Map(), gatewayEvents: new Map(), shardStarts: new Map(), osuPauses: 0, missingDir: !fs.existsSync(PM2_LOG_DIR) };
 
 	for (const appName of APPS) {
 		const groups = new Map();
@@ -190,24 +200,33 @@ async function analyzePm2Logs() {
 
 					const text = entry.lines[0];
 
-					if (kind === 'out') {
-						const gateway = GATEWAY_EVENT_REGEX.exec(text);
+					const gateway = GATEWAY_EVENT_REGEX.exec(text);
 
-						if (gateway) {
-							const perShard = result.gatewayEvents.get(gateway[1]) || {};
-							perShard[gateway[2]] = (perShard[gateway[2]] || 0) + 1;
-							result.gatewayEvents.set(gateway[1], perShard);
-							continue;
-						}
+					if (gateway) {
+						const perShard = result.gatewayEvents.get(gateway[1]) || {};
+						perShard[gateway[2]] = (perShard[gateway[2]] || 0) + 1;
+						result.gatewayEvents.set(gateway[1], perShard);
+						continue;
+					}
 
-						if (OSU_PAUSE_REGEX.test(text)) {
-							result.osuPauses++;
-							continue;
-						}
+					if (OSU_PAUSE_REGEX.test(text)) {
+						result.osuPauses++;
+						continue;
+					}
 
-						if (!PROBLEM_REGEX.test(text)) {
-							continue;
-						}
+					const started = SHARD_START_REGEX.exec(text);
+
+					if (started) {
+						result.shardStarts.set(started[1], (result.shardStarts.get(started[1]) || 0) + 1);
+						continue;
+					}
+
+					if (IGNORED_REGEX.test(text)) {
+						continue;
+					}
+
+					if (kind === 'out' && !PROBLEM_REGEX.test(text)) {
+						continue;
 					}
 
 					total++;
@@ -259,13 +278,22 @@ function analyzeStallLogs() {
 		const lines = fs.readFileSync(path.join(DIAG_DIR, name), 'utf8').split(/\r?\n/);
 		let stall = null;
 		let sampleFrames = null;
+		let sampleSnippet = null;
 
 		const finishSample = () => {
 			if (stall && sampleFrames && sampleFrames.length) {
-				stall.locations.add(pickFrame(sampleFrames));
+				let location = pickFrame(sampleFrames);
+
+				// code without a file (eval / broadcastEval): the watchdog logged the text around the stalled position
+				if (location.includes('(?:') && sampleSnippet) {
+					location = `${location} ${sampleSnippet}`;
+				}
+
+				stall.locations.add(location);
 			}
 
 			sampleFrames = null;
+			sampleSnippet = null;
 		};
 
 		for (const line of lines) {
@@ -299,6 +327,13 @@ function analyzeStallLogs() {
 
 			if (sampleFrames && /^\s+at /.test(line)) {
 				sampleFrames.push(line);
+			}
+
+			const around = sampleFrames && /^\s+line \d+, around column (\d+): (.*)$/.exec(line);
+
+			if (around) {
+				const position = Math.min(Number(around[1]) - 1, 100);
+				sampleSnippet = `\`${around[2].slice(Math.max(0, position - 30), position + 70)}\``;
 			}
 		}
 
@@ -506,6 +541,14 @@ function buildDigest({ pm2, metrics, stalls, logs }) {
 	}
 
 	addField('Gateway events', gatewayLines.length ? [gatewayLines.join(' · ')] : ['✅ none']);
+
+	if (logs.shardStarts.size) {
+		const starts = [...logs.shardStarts].sort((a, b) => Number(a[0]) - Number(b[0]));
+		const restarted = starts.filter(([, count]) => count > 1);
+
+		severity = Math.max(severity, restarted.length ? 1 : 0);
+		addField('Shard process starts', [starts.map(([shard, count]) => `s${shard} ×${count}`).join(' · '), restarted.length ? `⚠️ restarted more than once: ${restarted.map(([shard]) => shard).join(', ')}` : '(one start each = no shard restarts)']);
+	}
 	addField('osu! API', [`${logs.osuPauses} local pause(s) after a 429 in the log`]);
 
 	// Errors per app
