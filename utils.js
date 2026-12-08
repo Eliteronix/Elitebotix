@@ -6477,13 +6477,15 @@ module.exports = {
 										i--;
 										continue;
 									} else {
-										// While the osu! API is paused after a 429, just wait without logging a stack trace
+										// While the osu! API is paused after a 429, just stop without logging a stack trace
 										if (!err.blocked) {
 											console.error(`Grabbing osu! user for ${osuUser.osuUserId}...`, err);
 										}
-										await new Promise(resolve => setTimeout(resolve, 60000));
-										i--;
-										continue;
+
+										// Do not keep this call alive and retry here: the manager gives up after a while and would
+										// start a second call for the same user, which then reports the same events again.
+										// Nothing was sent yet, so the manager can safely check this user again later.
+										return 'retry';
 									}
 								}
 							}
@@ -7207,19 +7209,50 @@ module.exports = {
 			// console.log(`Finished processing ${osuTracker.osuUserId}...`);
 
 			// wait for either the recentactivities to resolve or reject after a 180s timeout
-			await new Promise((resolve, reject) => {
-				setTimeout(() => {
-					reject('Timeout in osu! track - reject');
-				}, 180000);
+			let timeoutId;
 
-				Promise.all([recentActivities]).then(() => {
-					resolve();
-				}).catch(() => {
-					reject('error in osu! track - reject');
+			try {
+				await new Promise((resolve, reject) => {
+					timeoutId = setTimeout(() => {
+						reject('Timeout in osu! track - reject');
+					}, 180000);
+
+					Promise.all([recentActivities]).then(() => {
+						resolve();
+					}).catch(() => {
+						reject('error in osu! track - reject');
+					});
 				});
-			});
 
-			recentActivities = await recentActivities;
+				recentActivities = await recentActivities;
+			} catch (error) {
+				// The shards may still be working on (or may already have reported) the events of this user.
+				// Without saving, the tracker would stay due, be picked again one second later with the same
+				// last update date and report the same events again and again.
+				try {
+					let retryDate = new Date();
+					retryDate.setMinutes(retryDate.getMinutes() + (osuTracker.minutesBetweenChecks || 15));
+					osuTracker.nextCheck = retryDate;
+					await osuTracker.save();
+				} catch (saveError) {
+					// eslint-disable-next-line no-console
+					console.error('utils.js | processOsuTrack could not reschedule after a failure', saveError);
+				}
+
+				throw error;
+			} finally {
+				clearTimeout(timeoutId);
+			}
+
+			// A shard could not fetch the user and reported nothing. Check again soon and keep the last update
+			// date (silent save), so the events of the meantime are still reported next time
+			if (Array.isArray(recentActivities) && recentActivities.includes('retry')) {
+				let retryDate = new Date();
+				retryDate.setMinutes(retryDate.getMinutes() + 5);
+				osuTracker.nextCheck = retryDate;
+				await osuTracker.save({ silent: true });
+				return;
+			}
 
 			let guildTrackers = await DBOsuGuildTrackers.count({
 				where: {
