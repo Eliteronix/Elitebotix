@@ -77,11 +77,37 @@ async function sampleMainThreadStack() {
 
 	// Whatever happens from here on, the main thread must be resumed again
 	try {
-		return params.callFrames.slice(0, 20).map(frame => {
+		const lines = [];
+		const unnamedScripts = new Map(); // scriptId -> first line seen in it
+
+		for (const frame of params.callFrames.slice(0, 20)) {
 			const name = frame.functionName || '(anonymous)';
 			const url = frame.url || scriptUrls.get(frame.location.scriptId) || '?';
-			return `    at ${name} (${url}:${frame.location.lineNumber + 1}:${frame.location.columnNumber + 1})`;
-		}).join('\n');
+			lines.push(`    at ${name} (${url}:${frame.location.lineNumber + 1}:${frame.location.columnNumber + 1})`);
+
+			if (url === '?' && !unnamedScripts.has(frame.location.scriptId) && unnamedScripts.size < 2) {
+				unnamedScripts.set(frame.location.scriptId, frame.location);
+			}
+		}
+
+		// Scripts without a file (eval, broadcastEval, new Function) cannot be found from the url, so log what the code looks like
+		for (const [scriptId, location] of unnamedScripts) {
+			try {
+				const { scriptSource } = await post('Debugger.getScriptSource', { scriptId });
+				const sourceLines = scriptSource.split('\n');
+				const flat = text => text.replace(/\s+/g, ' ').trim();
+				const atLine = sourceLines[location.lineNumber] || '';
+				const from = Math.max(0, location.columnNumber - 100);
+
+				lines.push(`    source of script without file (id ${scriptId}, ${sourceLines.length} lines, ${scriptSource.length} chars):`);
+				lines.push(`      starts with: ${flat(scriptSource.slice(0, 300))}`);
+				lines.push(`      line ${location.lineNumber + 1}, around column ${location.columnNumber + 1}: ${flat(atLine.slice(from, location.columnNumber + 150))}`);
+			} catch (e) {
+				lines.push(`    could not read the source of script ${scriptId}: ${e && e.message}`);
+			}
+		}
+
+		return lines.join('\n');
 	} finally {
 		try {
 			await post('Debugger.resume');

@@ -8,12 +8,13 @@
 //               last reported. A shard whose event loop is blocked cannot report, so
 //               shard_last_report_age_seconds growing is the clearest "this shard is hung" signal.
 
-const { performance } = require('perf_hooks');
+const { performance, PerformanceObserver, constants: perfConstants } = require('perf_hooks');
 const { Worker } = require('worker_threads');
 const path = require('path');
 
 const REPORT_INTERVAL_MS = 15000;
 const LAG_TICK_MS = 100;
+const GC_SLOW_MS = 500;                      // log single garbage collection pauses at least this long
 const BROADCAST_SLOW_MS = 5 * 60 * 1000;     // log broadcastEval calls pending longer than this
 const BROADCAST_TIMEOUT_MS = 30 * 60 * 1000; // reject them after this, a call to an exited shard never settles
 
@@ -199,6 +200,42 @@ function startShardReporterUnsafe(client) {
 		}
 	});
 
+	// Garbage collection pauses (a long major GC blocks the event loop like any other synchronous code)
+	let gcMaxPauseMs = 0;
+	let gcPauseTotalMs = 0;
+
+	try {
+		const gcKinds = {
+			[perfConstants.NODE_PERFORMANCE_GC_MAJOR]: 'major',
+			[perfConstants.NODE_PERFORMANCE_GC_MINOR]: 'minor',
+			[perfConstants.NODE_PERFORMANCE_GC_INCREMENTAL]: 'incremental',
+			[perfConstants.NODE_PERFORMANCE_GC_WEAKCB]: 'weakcb',
+		};
+
+		const gcObserver = new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) {
+				gcMaxPauseMs = Math.max(gcMaxPauseMs, entry.duration);
+				gcPauseTotalMs += entry.duration;
+
+				if (entry.duration >= GC_SLOW_MS) {
+					const kind = gcKinds[entry.detail ? entry.detail.kind : entry.kind] || 'unknown';
+					const memory = process.memoryUsage();
+					// eslint-disable-next-line no-console
+					console.warn(`[${getShardId()}] slow ${kind} GC: ${Math.round(entry.duration)}ms | heap ${Math.round(memory.heapUsed / 1048576)}/${Math.round(memory.heapTotal / 1048576)} MiB | rss ${Math.round(memory.rss / 1048576)} MiB`);
+				}
+			}
+		});
+
+		gcObserver.observe({ entryTypes: ['gc'] });
+	} catch (e) {
+		// eslint-disable-next-line no-console
+		console.warn('shardMetrics.js | could not observe garbage collection', e.message);
+	}
+
+	// CPU time and event loop utilization since the previous report
+	let lastCpuUsage = process.cpuUsage();
+	let lastElu = performance.eventLoopUtilization();
+
 	setInterval(() => {
 		try {
 			report();
@@ -223,6 +260,14 @@ function startShardReporterUnsafe(client) {
 			oldestPendingBroadcastMs = Math.max(oldestPendingBroadcastMs, now - startedAt);
 		}
 
+		// CPU seconds used by this process since the previous report, and how busy its event loop was
+		const cpuUsage = process.cpuUsage(lastCpuUsage);
+		const cpuSeconds = (cpuUsage.user + cpuUsage.system) / 1e6;
+		lastCpuUsage = process.cpuUsage();
+
+		const eluDiff = performance.eventLoopUtilization(lastElu);
+		lastElu = performance.eventLoopUtilization();
+
 		const memory = process.memoryUsage();
 		const ping = client.ws && Number.isFinite(client.ws.ping) ? client.ws.ping : -1;
 
@@ -237,9 +282,16 @@ function startShardReporterUnsafe(client) {
 			pendingBroadcastEvals: pendingBroadcasts.size,
 			oldestPendingBroadcastEvalSeconds: Math.round(oldestPendingBroadcastMs / 1000),
 			osuApiBlocked: osuApiBlocked,
+			pid: process.pid,
+			cpuSeconds: cpuSeconds,
+			eventLoopUtilization: Number.isFinite(eluDiff.utilization) ? eluDiff.utilization : 0,
+			gcMaxPauseMs: Math.round(gcMaxPauseMs),
+			gcPauseSeconds: gcPauseTotalMs / 1000,
 		});
 
 		maxLagMs = 0;
+		gcMaxPauseMs = 0;
+		gcPauseTotalMs = 0;
 	}
 }
 
@@ -273,6 +325,32 @@ function registerManagerMetricsUnsafe({ promClient, register, DBProcessQueue }) 
 	const pendingBroadcastEvals = makeGauge('shard_pending_broadcast_evals', 'broadcastEval calls started by this shard that have not settled yet');
 	const oldestPendingBroadcastEval = makeGauge('shard_oldest_pending_broadcast_eval_seconds', 'Age of the oldest unsettled broadcastEval call per shard');
 	const osuApiBlocked = makeGauge('shard_osu_api_blocked', '1 while the osu! API is locally paused after a 429, per shard');
+
+	const eventLoopUtilization = makeGauge('shard_event_loop_utilization', 'Share of the last report interval the shard event loop was busy (0-1). High = busy JS, low with high lag = process starved of CPU');
+	const gcMaxPause = makeGauge('shard_gc_max_pause_ms', 'Longest garbage collection pause in the last report interval, per shard');
+
+	const cpuSeconds = new promClient.Counter({
+		name: 'shard_cpu_seconds_total',
+		help: 'CPU seconds used by the shard process. rate() * 100 = percent of one core',
+		labelNames: ['shard'],
+	});
+	register.registerMetric(cpuSeconds);
+
+	const gcPauseSeconds = new promClient.Counter({
+		name: 'shard_gc_pause_seconds_total',
+		help: 'Seconds the shard spent in garbage collection pauses',
+		labelNames: ['shard'],
+	});
+	register.registerMetric(gcPauseSeconds);
+
+	// Operating system process id of each shard (to match a shard to a node.exe in the task manager)
+	const processInfo = new promClient.Gauge({
+		name: 'shard_process_info',
+		help: 'Always 1, the pid label is the operating system process id of the shard',
+		labelNames: ['shard', 'pid'],
+	});
+	register.registerMetric(processInfo);
+	const shardPids = new Map();
 
 	const lastReportAge = new promClient.Gauge({
 		name: 'shard_last_report_age_seconds',
@@ -338,6 +416,32 @@ function registerManagerMetricsUnsafe({ promClient, register, DBProcessQueue }) 
 			pendingBroadcastEvals.set(labels, message.pendingBroadcastEvals);
 			oldestPendingBroadcastEval.set(labels, message.oldestPendingBroadcastEvalSeconds);
 			osuApiBlocked.set(labels, message.osuApiBlocked);
+
+			// Fields added later: ignore reports of an older shard version
+			if (Number.isFinite(message.cpuSeconds)) {
+				cpuSeconds.inc(labels, Math.max(0, message.cpuSeconds));
+			}
+
+			if (Number.isFinite(message.eventLoopUtilization)) {
+				eventLoopUtilization.set(labels, message.eventLoopUtilization);
+			}
+
+			if (Number.isFinite(message.gcMaxPauseMs)) {
+				gcMaxPause.set(labels, message.gcMaxPauseMs);
+			}
+
+			if (Number.isFinite(message.gcPauseSeconds)) {
+				gcPauseSeconds.inc(labels, Math.max(0, message.gcPauseSeconds));
+			}
+
+			if (message.pid && shardPids.get(message.shardId) !== message.pid) {
+				if (shardPids.has(message.shardId)) {
+					processInfo.remove({ shard: labels.shard, pid: String(shardPids.get(message.shardId)) });
+				}
+
+				shardPids.set(message.shardId, message.pid);
+				processInfo.set({ shard: labels.shard, pid: String(message.pid) }, 1);
+			}
 
 			return true;
 		}
