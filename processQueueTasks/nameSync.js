@@ -9,7 +9,8 @@ module.exports = {
 			console.log('Broadcasting processQueueTasks/nameSync.js to shards...');
 		}
 
-		client.shard.broadcastEval(async (c, { guildId, processQueueEntryId, setting }) => {
+		// Keep the task marked as running until all shards are done, so runs of the same guild can't pile up
+		await client.shard.broadcastEval(async (c, { guildId, processQueueEntryId, setting }) => {
 			try {
 				const { DBProcessQueue, DBDiscordUsers } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\dbObjects`);
 				const { Op } = require('sequelize');
@@ -96,7 +97,7 @@ module.exports = {
 								await members[i].setNickname(nickname);
 							}
 						} catch (e) {
-							if (!e.message === 'Missing Permissions') {
+							if (e.message !== 'Missing Permissions') {
 								return console.error('processQueueTasks/nameSync.js setNickname', e);
 							}
 						}
@@ -105,7 +106,9 @@ module.exports = {
 			} catch (e) {
 				console.error('Error in processQueueTasks/nameSync.js', e);
 			}
-		}, { context: { guildId: processQueueEntry.guildId, processQueueEntryId: processQueueEntry.id, setting: processQueueEntry.additions } });
+		}, { context: { guildId: processQueueEntry.guildId, processQueueEntryId: processQueueEntry.id, setting: processQueueEntry.additions } }).catch((error) => {
+			console.error('processQueueTasks/nameSync.js broadcastEval', error.message);
+		});
 
 		//Set the date and prepare for new execution
 		let date = new Date();

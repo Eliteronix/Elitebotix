@@ -37,6 +37,10 @@ module.exports = {
 			return;
 		}
 
+		if (!interaction.guild) {
+			return await interaction.editReply('This command can only be used in a server the bot is in.');
+		}
+
 		const guildInfoEmbed = new Discord.EmbedBuilder()
 			.setColor('#ffcc00')
 			.setTitle(`${interaction.guild.name}`)

@@ -1578,7 +1578,8 @@ module.exports = {
 
 		// Check if the error attribute exists
 		if ('error' in responseJson) {
-			throw new Error(`Error fetching osu! profile scores: ${responseJson.error}`);
+			const reason = responseJson.error ?? responseJson.message ?? JSON.stringify(responseJson).substring(0, 200);
+			throw new Error(`Error fetching osu! profile scores: ${reason} (HTTP ${response.status} ${url.pathname})`);
 		}
 
 		return responseJson;
@@ -5848,7 +5849,9 @@ module.exports = {
 				}
 			}
 		// The unique value keeps discord.js from merging this call with one that is still running
-		}, { context: { requestId: `${Date.now()}-${Math.random()}` } });
+		}, { context: { requestId: `${Date.now()}-${Math.random()}` } }).catch((error) => {
+			console.error('Error in updateCurrentMatchesChannel broadcastEval', error.message);
+		});
 	},
 	async createNewForumPostRecords(client) {
 		await module.exports.awaitWebRequestPermission('https://osu.ppy.sh/community/forums/55', client);
@@ -6526,6 +6529,11 @@ module.exports = {
 
 										//Find the medal in osuUser.medalsData with the same name
 										let medal = osuUser.medalsData.find(medal => medal.name === medalName);
+
+										if (!medal) {
+											// Medal is not in the medals data (yet), skip it instead of crashing the whole track
+											continue;
+										}
 
 										if (!osuUser.osuName) {
 											osuUser.osuName = await getOsuPlayerName(osuUser.osuUserId);

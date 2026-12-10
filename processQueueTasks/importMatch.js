@@ -85,7 +85,9 @@ module.exports = {
 
 							process.exit();
 						}
-					}, { context: { message: `<https://osu.ppy.sh/mp/${matchId}> ${daysBehindToday}d ${hoursBehindToday}h ${minutesBehindToday}m \`${match.name}\` done`, matchID: parseInt(matchId) } });
+					}, { context: { message: `<https://osu.ppy.sh/mp/${matchId}> ${daysBehindToday}d ${hoursBehindToday}h ${minutesBehindToday}m \`${match.name}\` done`, matchID: parseInt(matchId) } }).catch((error) => {
+						console.error('importMatch done broadcastEval', error.message);
+					});
 
 					await processQueueEntry.destroy();
 					updateCurrentMatchesChannel(client);

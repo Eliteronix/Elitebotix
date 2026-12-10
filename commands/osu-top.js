@@ -1386,7 +1386,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 					await refreshMessage.edit(refreshText);
 				}
 			} catch (err) {
-				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message') {
+				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message' && err.code !== 'ChannelNotCached') {
 					console.error(err);
 				}
 			}
@@ -1472,7 +1472,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 					await refreshMessage.edit(refreshText);
 				}
 			} catch (err) {
-				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message') {
+				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message' && err.code !== 'ChannelNotCached') {
 					console.error(err);
 				}
 			}

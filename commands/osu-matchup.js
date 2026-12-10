@@ -786,6 +786,8 @@ module.exports = {
 		let scoresTeam2 = [];
 
 		let beatmaps = [];
+		let beatmapsByKey = new Map();
+		const beatmapKey = (beatmapId, modPool, scoreVersion) => `${beatmapId}|${modPool}|${scoreVersion}`;
 
 		//Loop throught team one and get all their multi scores
 		for (let i = 0; i < team1.length; i++) {
@@ -866,7 +868,7 @@ module.exports = {
 				}
 
 				//Add the beatmap to the beatmap array
-				let beatmap = beatmaps.find(b => b.beatmapId === scoresTeam1[i][j].beatmapId && b.modPool === modPool && b.scoreVersion === scoreVersion);
+				let beatmap = beatmapsByKey.get(beatmapKey(scoresTeam1[i][j].beatmapId, modPool, scoreVersion));
 
 				if (!beatmap) {
 					beatmap = {
@@ -879,6 +881,7 @@ module.exports = {
 						team2Scores: []
 					};
 					beatmaps.push(beatmap);
+					beatmapsByKey.set(beatmapKey(beatmap.beatmapId, modPool, scoreVersion), beatmap);
 				} else {
 					if (!beatmap.team1Players.includes(scoresTeam1[i][j].osuUserId)) {
 						beatmap.team1Scores.push(scoresTeam1[i][j]);
@@ -891,6 +894,7 @@ module.exports = {
 		}
 
 		beatmaps = beatmaps.filter(b => b.team1Players.length >= teamsize);
+		beatmapsByKey = new Map(beatmaps.map(b => [beatmapKey(b.beatmapId, b.modPool, b.scoreVersion), b]));
 
 		//Loop throught team two and get all their multi scores
 		for (let i = 0; i < team2.length; i++) {
@@ -974,7 +978,7 @@ module.exports = {
 				}
 
 				//Add the beatmap to the beatmap array
-				let beatmap = beatmaps.find(b => b.beatmapId === scoresTeam2[i][j].beatmapId && b.modPool === modPool && b.scoreVersion === scoreVersion);
+				let beatmap = beatmapsByKey.get(beatmapKey(scoresTeam2[i][j].beatmapId, modPool, scoreVersion));
 
 				if (beatmap) {
 					if (!beatmap.team2Players.includes(scoresTeam2[i][j].osuUserId)) {
