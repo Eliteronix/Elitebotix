@@ -34,9 +34,15 @@ module.exports = {
 				//Fetch all members
 				let members = null;
 				try {
-					members = await guild.members.fetch({ time: 300000 });
+					// A full fetch of a big server takes minutes and is rate limited by Discord: use the cache when it is (nearly) complete
+					let fetchedMembers;
+					if (guild.members.cache.size >= guild.memberCount * 0.9) {
+						fetchedMembers = guild.members.cache;
+					} else {
+						fetchedMembers = await guild.members.fetch({ time: 120000 });
+					}
 
-					members = members.filter(member => member.user.bot !== true).map(member => member);
+					members = fetchedMembers.filter(member => member.user.bot !== true).map(member => member);
 				} catch (e) {
 					if (e.message !== 'Members didn\'t arrive in time.') {
 						console.error('processQueueTasks/nameSync.js | Get members', e);
@@ -51,25 +57,34 @@ module.exports = {
 					attributes.push('osuRank');
 				}
 
-				let discordUsers = await DBDiscordUsers.findAll({
-					attributes: attributes,
-					where: {
-						osuName: {
-							[Op.ne]: null,
+				// Query in chunks (huge IN lists are slow) and index by userId
+				let discordUsersById = new Map();
+				for (let i = 0; i < members.length; i += 2000) {
+					const chunk = await DBDiscordUsers.findAll({
+						attributes: attributes,
+						where: {
+							osuName: {
+								[Op.ne]: null,
+							},
+							osuUserId: {
+								[Op.ne]: null,
+							},
+							osuVerified: true,
+							userId: {
+								[Op.in]: members.slice(i, i + 2000).map(member => member.user.id),
+							},
 						},
-						osuUserId: {
-							[Op.ne]: null,
-						},
-						osuVerified: true,
-						userId: {
-							[Op.in]: members.map(member => member.user.id),
-						},
+						raw: true,
+					});
+
+					for (let j = 0; j < chunk.length; j++) {
+						discordUsersById.set(chunk[j].userId, chunk[j]);
 					}
-				});
+				}
 
 				for (let i = 0; i < members.length; i++) {
 					//Get the user
-					let discordUser = discordUsers.find(user => user.userId === members[i].user.id);
+					let discordUser = discordUsersById.get(members[i].user.id);
 
 					if (discordUser && members[i].user.id !== guild.ownerId) {
 						try {

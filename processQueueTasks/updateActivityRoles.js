@@ -62,20 +62,34 @@ module.exports = {
 				} catch (e) {
 					if (e.message !== 'Members didn\'t arrive in time.') {
 						console.error('processQueueTasks/updateActivityRoles.js | Get members', e);
-						return;
+					}
+					return;
+				}
+
+				// One query for the whole server instead of one per member
+				const { DBServerUserActivity } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\dbObjects`);
+
+				const activityRows = await DBServerUserActivity.findAll({
+					attributes: ['userId', 'points'],
+					where: {
+						guildId: guild.id
+					},
+					raw: true,
+				});
+
+				const activityByUserId = new Map();
+				for (let i = 0; i < activityRows.length; i++) {
+					if (!activityByUserId.has(activityRows[i].userId)) {
+						activityByUserId.set(activityRows[i].userId, activityRows[i]);
 					}
 				}
 
+				const membersById = new Map();
 				let discordUsers = [];
 				for (let i = 0; i < members.length; i++) {
-					const { DBServerUserActivity } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\dbObjects`);
+					membersById.set(members[i].id, members[i]);
 
-					const serverUserActivity = await DBServerUserActivity.findOne({
-						attributes: ['userId', 'points'],
-						where: {
-							userId: members[i].id, guildId: guild.id
-						},
-					});
+					const serverUserActivity = activityByUserId.get(members[i].id);
 
 					if (serverUserActivity) {
 						discordUsers.push(serverUserActivity);
@@ -94,13 +108,7 @@ module.exports = {
 						percentage: 100 / members.length * i,
 					};
 
-					let member;
-
-					for (let j = 0; j < members.length && !member; j++) {
-						if (members[j].user.id === discordUsers[i].userId) {
-							member = members[j];
-						}
-					}
+					let member = membersById.get(discordUsers[i].userId);
 
 					for (let j = 0; j < activityRoles.length; j++) {
 						let shouldHaveRole = true;
@@ -161,7 +169,9 @@ module.exports = {
 			} catch (e) {
 				console.error('Error in processQueueTasks/updateActivityRoles.js', e);
 			}
-		}, { context: { guildId: processQueueEntry.guildId, activityRoles: activityRoles } });
+		}, { context: { guildId: processQueueEntry.guildId, activityRoles: activityRoles } }).catch((error) => {
+			console.error('processQueueTasks/updateActivityRoles.js broadcastEval', error.message);
+		});
 
 		processQueueEntry.destroy();
 	},
