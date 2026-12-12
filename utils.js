@@ -4856,12 +4856,11 @@ module.exports = {
 		let matchIds = [...new Set(mostplayed.map(item => item.matchId))];
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Getting most played matchIds for matchMaking for ${matchIds.length} matches`);
+		// matchIds can be huge, so don't pass it as an IN list: get the matchmaking matches and intersect in memory
+		const matchIdSet = new Set(matchIds.map(id => String(id)));
 		let matchMakingMatchData = await DBOsuMultiMatches.findAll({
 			attributes: ['matchId'],
 			where: {
-				matchId: {
-					[Op.in]: matchIds
-				},
 				acronym: {
 					[Op.in]: matchMakingAcronyms
 				},
@@ -4870,27 +4869,21 @@ module.exports = {
 			raw: true,
 		});
 
-		let matchMakingMatchIds = [...new Set(matchMakingMatchData.map(item => item.matchId))];
+		let matchMakingMatchIds = [...new Set(matchMakingMatchData.map(item => item.matchId).filter(id => matchIdSet.has(String(id))))];
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Matchmaking matches: ${matchMakingMatchIds.length}`);
 
 		// Get playcount for all matches that are not in matchMakingMatchIds
-		mostplayed = await DBOsuMultiGames.findAll({
-			attributes: ['beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
-			where: {
-				warmup: false,
-				beatmapId: {
-					[Op.gt]: 0,
-				},
-				tourneyMatch: true,
-				matchId: {
-					[Op.notIn]: matchMakingMatchIds
-				},
-			},
-			group: ['beatmapId'],
-			order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
-			raw: true,
-		});
+		// (same filters as the query above, summed per beatmap in memory instead of a second query with a huge NOT IN list)
+		const matchMakingMatchIdSet = new Set(matchMakingMatchIds.map(id => String(id)));
+		const playcountByBeatmap = new Map();
+		for (const item of mostplayed) {
+			if (matchMakingMatchIdSet.has(String(item.matchId))) {
+				continue;
+			}
+			playcountByBeatmap.set(item.beatmapId, (playcountByBeatmap.get(item.beatmapId) || 0) + Number(item.playcount));
+		}
+		mostplayed = [...playcountByBeatmap].map(([beatmapId, playcount]) => ({ beatmapId, playcount }));
 
 		// Filter out maps that have less than 250 plays
 		let popular = mostplayed.filter(map => map.playcount > 250);
@@ -7225,6 +7218,11 @@ module.exports = {
 
 					return recentActivity;
 				} catch (err) {
+					if (err && err.message && err.message.includes('(HTTP 404')) {
+						// Restricted or deleted user: one short line instead of a full stack trace
+						console.warn(`Error in osu! track: osu! user ${osuUser.osuUserId} not found (${err.message})`);
+						return false;
+					}
 					console.error('Error in osu! track', err);
 				}
 			}, { context: { osuUser: osuUser, lastUpdated: osuTracker.updatedAt } });
