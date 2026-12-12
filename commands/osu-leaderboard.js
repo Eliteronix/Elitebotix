@@ -66,7 +66,17 @@ module.exports = {
 	async execute(interaction) {
 		await interaction.deferReply();
 
-		let mode = interaction.options.getInteger('mode');
+		// /osu-leaderboard sends the mode as a number, /leaderboard (which calls this command) as a string like '--s'
+		let mode = null;
+		const modeOption = interaction.options.get('mode');
+		if (modeOption && modeOption.value !== null && modeOption.value !== undefined) {
+			if (typeof modeOption.value === 'number') {
+				mode = modeOption.value;
+			} else {
+				const modeByFlag = { '--s': 0, '--t': 1, '--c': 2, '--m': 3 };
+				mode = modeByFlag[modeOption.value] ?? null;
+			}
+		}
 
 		if (mode === null) {
 			mode = 0;

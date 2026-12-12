@@ -165,8 +165,14 @@ process.on('uncaughtException', (error, origin) => {
 });
 
 process.on('unhandledRejection', (reason) => {
-	if (reason.message !== 'Channel closed') {
-		console.error('Unhandled rejection, bot.js: ', reason.message, ' | ', reason);
+	// The reason can be undefined or not an Error (e.g. throw console.error(...)), this handler must never throw itself
+	if (reason?.message !== 'Channel closed') {
+		console.error('Unhandled rejection, bot.js: ', reason?.message, ' | ', reason);
+
+		// Database errors: log the query so the origin can be found
+		if (reason?.sql) {
+			console.error('Unhandled rejection query, bot.js: ', String(reason.sql).substring(0, 500));
+		}
 	}
 });
 

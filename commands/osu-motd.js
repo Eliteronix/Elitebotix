@@ -519,6 +519,10 @@ module.exports = {
 						mappool[i] = await getOsuBeatmap({ beatmapId: mappool[i].trim(), modBits: 0 });
 					}
 
+					if (!mappool[i]) {
+						return await interaction.editReply(`I could not get the beatmap for map #${i + 1} of your custom mappool (invalid id or the osu! API is not available right now).\nThe custom MOTD has been aborted.`);
+					}
+
 					mappool[i] = {
 						id: mappool[i].beatmapId,
 						beatmapSetId: mappool[i].beatmapsetId,

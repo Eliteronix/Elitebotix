@@ -642,8 +642,16 @@ async function getScore(interaction, beatmap, username, server, mode, noLinkedAc
 		});
 
 		// Add game start date and match name to beatmapScores
+		const matchesById = new Map(matches.map((match) => [match.matchId, match]));
 		for (let i = 0; i < beatmapScores.length; i++) {
-			let match = matches.find((match) => match.matchId === beatmapScores[i].matchId);
+			let match = matchesById.get(beatmapScores[i].matchId);
+
+			if (!match) {
+				// The match doesn't exist (anymore), skip its scores
+				beatmapScores.splice(i, 1);
+				i--;
+				continue;
+			}
 
 			beatmapScores[i].matchName = match.matchName;
 		}

@@ -89,6 +89,6 @@ module.exports = {
 
 		process.send(`command ${command.name}`);
 
-		command.execute(interaction);
+		return await command.execute(interaction);
 	},
 };

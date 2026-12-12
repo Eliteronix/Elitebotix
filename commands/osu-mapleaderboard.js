@@ -273,8 +273,9 @@ module.exports = {
 
 					userScore.score.raw_date = userScore.score.ended_at;
 				} catch (error) {
-					if (error.message !== 'Error fetching osu! beatmap user score: null') {
-						throw console.error(error);
+					// No score / map not found for this user: continue without the user's own score
+					if (error.message !== 'Error fetching osu! beatmap user score: null' && !error.message.includes('couldn\'t be found')) {
+						console.error(error);
 					}
 				}
 			}

@@ -3082,6 +3082,15 @@ module.exports = {
 								audioUnavailable = true;
 							}
 
+							// A plain object (from a raw query) can't be saved: load the real database entry first
+							if (dbBeatmap && typeof dbBeatmap.changed !== 'function') {
+								dbBeatmap = await DBOsuBeatmaps.findOne({
+									where: {
+										beatmapId: beatmapId.toString(), mods: modBits
+									}
+								});
+							}
+
 							//Map has to be updated
 							if (dbBeatmap) {
 								dbBeatmap.title = beatmaps[0].title;
