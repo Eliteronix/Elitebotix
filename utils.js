@@ -1440,6 +1440,7 @@ module.exports = {
 
 		let body = `client_id=${process.env.OSUCLIENTID}&client_secret=${process.env.OSUTOKENV2}&grant_type=client_credentials&scope=public`;
 
+		process.send('osu!API v2');
 		await fetch(url, {
 			method: 'POST',
 			headers,
@@ -4807,6 +4808,76 @@ module.exports = {
 
 		return outputScore;
 	},
+	// Playcount (sum of scores) per beatmap of all tournament games, without warmups and without matchmaking matches
+	// Returns [{ beatmapId, playcount }] sorted by playcount, highest first
+	async getTourneyBeatmapPlaycounts() {
+		const Sequelize = require('sequelize');
+
+		const filter = {
+			warmup: false,
+			beatmapId: {
+				[Op.gt]: 0,
+			},
+			tourneyMatch: true,
+		};
+
+		try {
+			// Let the database leave out the matchmaking matches with a subquery.
+			// Loading a row for every game of every match as model instances needs several GB of memory and blocks the shard for a minute.
+			const queryGenerator = DBOsuMultiMatches.sequelize.getQueryInterface().queryGenerator;
+			const matchIdColumn = queryGenerator.quoteIdentifier(DBOsuMultiMatches.rawAttributes.matchId.field || 'matchId');
+			const acronymColumn = queryGenerator.quoteIdentifier(DBOsuMultiMatches.rawAttributes.acronym.field || 'acronym');
+			const acronyms = matchMakingAcronyms.map(acronym => queryGenerator.escape(acronym)).join(', ');
+			const matchMakingMatches = `(SELECT ${matchIdColumn} FROM ${queryGenerator.quoteTable(DBOsuMultiMatches.getTableName())} WHERE ${acronymColumn} IN (${acronyms}))`;
+
+			const rows = await DBOsuMultiGames.findAll({
+				attributes: ['beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
+				where: {
+					...filter,
+					matchId: {
+						[Op.notIn]: Sequelize.literal(matchMakingMatches),
+					},
+				},
+				group: ['beatmapId'],
+				order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
+				raw: true,
+			});
+
+			return rows.map(row => ({ beatmapId: row.beatmapId, playcount: Number(row.playcount) }));
+		} catch (error) {
+			console.error('utils.js getTourneyBeatmapPlaycounts: the database side filter failed, using the slower fallback', error.message);
+		}
+
+		// Fallback: playcount per match and beatmap (plain rows), then filter and sum in memory
+		const rows = await DBOsuMultiGames.findAll({
+			attributes: ['matchId', 'beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
+			where: filter,
+			group: ['matchId', 'beatmapId'],
+			raw: true,
+		});
+
+		const matchMakingMatchData = await DBOsuMultiMatches.findAll({
+			attributes: ['matchId'],
+			where: {
+				acronym: {
+					[Op.in]: matchMakingAcronyms,
+				},
+			},
+			group: ['matchId'],
+			raw: true,
+		});
+
+		const matchMakingMatchIds = new Set(matchMakingMatchData.map(item => String(item.matchId)));
+		const playcountByBeatmap = new Map();
+		for (const row of rows) {
+			if (matchMakingMatchIds.has(String(row.matchId))) {
+				continue;
+			}
+			playcountByBeatmap.set(row.beatmapId, (playcountByBeatmap.get(row.beatmapId) || 0) + Number(row.playcount));
+		}
+
+		return [...playcountByBeatmap].map(([beatmapId, playcount]) => ({ beatmapId, playcount })).sort((a, b) => b.playcount - a.playcount);
+	},
 	async cleanUpDuplicateEntries(client, manually) {
 		const Sequelize = require('sequelize');
 		// Automatically add missing players to the database
@@ -4848,51 +4919,10 @@ module.exports = {
 		}
 
 		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, 'Getting most played maps and matches');
-		let mostplayed = await DBOsuMultiGames.findAll({
-			attributes: ['matchId', 'beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
-			where: {
-				warmup: false,
-				beatmapId: {
-					[Op.gt]: 0,
-				},
-				tourneyMatch: true,
-			},
-			group: ['matchId', 'beatmapId'],
-			order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
-			raw: true,
-		});
+		// Playcount per beatmap without the matchmaking matches (the database does the work, loading every game of every match is very heavy)
+		let mostplayed = await module.exports.getTourneyBeatmapPlaycounts();
 
-		let matchIds = [...new Set(mostplayed.map(item => item.matchId))];
-
-		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Getting most played matchIds for matchMaking for ${matchIds.length} matches`);
-		// matchIds can be huge, so don't pass it as an IN list: get the matchmaking matches and intersect in memory
-		const matchIdSet = new Set(matchIds.map(id => String(id)));
-		let matchMakingMatchData = await DBOsuMultiMatches.findAll({
-			attributes: ['matchId'],
-			where: {
-				acronym: {
-					[Op.in]: matchMakingAcronyms
-				},
-			},
-			group: ['matchId'],
-			raw: true,
-		});
-
-		let matchMakingMatchIds = [...new Set(matchMakingMatchData.map(item => item.matchId).filter(id => matchIdSet.has(String(id))))];
-
-		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Matchmaking matches: ${matchMakingMatchIds.length}`);
-
-		// Get playcount for all matches that are not in matchMakingMatchIds
-		// (same filters as the query above, summed per beatmap in memory instead of a second query with a huge NOT IN list)
-		const matchMakingMatchIdSet = new Set(matchMakingMatchIds.map(id => String(id)));
-		const playcountByBeatmap = new Map();
-		for (const item of mostplayed) {
-			if (matchMakingMatchIdSet.has(String(item.matchId))) {
-				continue;
-			}
-			playcountByBeatmap.set(item.beatmapId, (playcountByBeatmap.get(item.beatmapId) || 0) + Number(item.playcount));
-		}
-		mostplayed = [...playcountByBeatmap].map(([beatmapId, playcount]) => ({ beatmapId, playcount }));
+		await module.exports.sendMessageToLogChannel(client, process.env.CLEANUPLOG, `Got the playcount of ${mostplayed.length} beatmaps`);
 
 		// Filter out maps that have less than 250 plays
 		let popular = mostplayed.filter(map => map.playcount > 250);
@@ -7228,8 +7258,60 @@ module.exports = {
 					return recentActivity;
 				} catch (err) {
 					if (err && err.message && err.message.includes('(HTTP 404')) {
-						// Restricted or deleted user: one short line instead of a full stack trace
-						console.warn(`Error in osu! track: osu! user ${osuUser.osuUserId} not found (${err.message})`);
+						// Restricted or deleted user: stop tracking them (the tracking entry is removed by the manager once no guild tracks them anymore)
+						try {
+							const osu = require('node-osu');
+							const { DBOsuGuildTrackers } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\dbObjects`);
+							const { logOsuAPICalls } = require(`${__dirname.replace(/Elitebotix\\.+/gm, '')}Elitebotix\\utils`);
+
+							// Make sure the user is really gone and the 404 was not a one time failure
+							let userStillExists = true;
+							try {
+								const osuApi = new osu.Api(process.env.OSUTOKENV1, { notFoundAsError: true, completeScores: false, parseNumeric: false });
+								logOsuAPICalls('utils.js processOsuTrack 404 check getUser');
+								await osuApi.getUser({ u: osuUser.osuUserId });
+							} catch (userError) {
+								if (userError.message === 'Not found') {
+									userStillExists = false;
+								}
+							}
+
+							if (!userStillExists) {
+								const trackers = await DBOsuGuildTrackers.findAll({
+									attributes: ['id', 'guildId', 'channelId', 'osuUserId'],
+									where: {
+										osuUserId: osuUser.osuUserId,
+									},
+								});
+
+								for (let i = 0; i < trackers.length; i++) {
+									const guild = c.guilds.cache.get(trackers[i].guildId);
+
+									// Every shard only handles its own guilds
+									if (!guild || guild.shardId !== c.shardId) {
+										continue;
+									}
+
+									try {
+										const channel = guild.channels.cache.get(trackers[i].channelId);
+										if (channel) {
+											await channel.send(`Could not find user \`${osuUser.osuUserId}\` anymore (restricted or deleted) and I will therefore stop tracking them.`);
+										}
+									} catch (sendError) {
+										// The channel may be gone or not writable, the tracker is removed anyway
+									}
+
+									await trackers[i].destroy();
+								}
+
+								console.warn(`Error in osu! track: osu! user ${osuUser.osuUserId} not found anymore, removed the trackers of shard ${c.shardId}`);
+								return false;
+							}
+						} catch (removeError) {
+							console.error('Error removing the trackers of a missing osu! user', removeError);
+						}
+
+						console.warn(`Error in osu! track: osu! user ${osuUser.osuUserId} returned a 404 (${err.message})`);
 						return false;
 					}
 					console.error('Error in osu! track', err);

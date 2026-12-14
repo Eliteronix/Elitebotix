@@ -1044,8 +1044,24 @@ module.exports = {
 
 		let hideQualifiers = new Date();
 		hideQualifiers.setUTCDate(hideQualifiers.getUTCDate() - daysHidingQualifiers);
+		// Group the scores by game once, filtering all scores for every game is very slow for many games
+		const groupByGameId = (scores) => {
+			const scoresByGame = new Map();
+			for (let i = 0; i < scores.length; i++) {
+				let gameScores = scoresByGame.get(scores[i].gameId);
+				if (!gameScores) {
+					gameScores = [];
+					scoresByGame.set(scores[i].gameId, gameScores);
+				}
+				gameScores.push(scores[i]);
+			}
+			return scoresByGame;
+		};
+		const team1ScoresByGame = groupByGameId(team1Scores);
+		const team2ScoresByGame = groupByGameId(team2Scores);
+
 		for (let i = 0; i < gamesPlayed.length; i++) {
-			let team1GameScores = team1Scores.filter(s => s.gameId === gamesPlayed[i]);
+			let team1GameScores = [...(team1ScoresByGame.get(gamesPlayed[i]) || [])];
 
 			if (team1GameScores.length < teamsize) {
 				gamesPlayed.splice(i, 1);
@@ -1053,7 +1069,7 @@ module.exports = {
 				continue;
 			}
 
-			let team2GameScores = team2Scores.filter(s => s.gameId === gamesPlayed[i]);
+			let team2GameScores = [...(team2ScoresByGame.get(gamesPlayed[i]) || [])];
 
 			if (team2GameScores.length < teamsize) {
 				gamesPlayed.splice(i, 1);

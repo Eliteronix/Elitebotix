@@ -80,9 +80,27 @@ async function sampleMainThreadStack() {
 		const lines = [];
 		const unnamedScripts = new Map(); // scriptId -> first line seen in it
 
-		for (const frame of params.callFrames.slice(0, 20)) {
+		// The first 20 frames are logged. If they are all library code (e.g. sequelize internals), also log the first
+		// frame of the bot's own code deeper in the stack, because that is what tells where the work was started.
+		let loggedOwnCode = false;
+		let skippedFrames = 0;
+		for (const frame of params.callFrames) {
 			const name = frame.functionName || '(anonymous)';
 			const url = frame.url || scriptUrls.get(frame.location.scriptId) || '?';
+			const isOwnCode = !/^node:|node_modules/.test(url) && url !== '?';
+
+			if (lines.length >= 20) {
+				if (loggedOwnCode || !isOwnCode) {
+					skippedFrames++;
+					continue;
+				}
+				lines.push(`    ... ${skippedFrames} more frames, first frame of project code:`);
+			}
+
+			if (isOwnCode) {
+				loggedOwnCode = true;
+			}
+
 			lines.push(`    at ${name} (${url}:${frame.location.lineNumber + 1}:${frame.location.columnNumber + 1})`);
 
 			if (url === '?' && !unnamedScripts.has(frame.location.scriptId) && unnamedScripts.size < 2) {

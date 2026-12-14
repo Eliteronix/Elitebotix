@@ -2,7 +2,7 @@ const { DBDiscordUsers, DBOsuMultiGameScores, DBOsuMultiMatches, DBOsuMultiGames
 const Discord = require('discord.js');
 const osu = require('node-osu');
 const Canvas = require('@napi-rs/canvas');
-const { roundedRect, rippleToBanchoUser, getIDFromPotentialOsuLink, getOsuBeatmap, getMapListCover, awaitWebRequestPermission, logOsuAPICalls, updateOsuDetailsforUser, ELITEBOTIX_USER_AGENT } = require('../utils');
+const { roundedRect, rippleToBanchoUser, getIDFromPotentialOsuLink, getOsuBeatmap, getMapListCover, awaitWebRequestPermission, getTourneyBeatmapPlaycounts, logOsuAPICalls, updateOsuDetailsforUser, ELITEBOTIX_USER_AGENT } = require('../utils');
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 const { PermissionsBitField, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { showUnknownInteractionError, matchMakingAcronyms } = require('../config.json');
@@ -442,57 +442,11 @@ module.exports = {
 					},
 					group: ['beatmapId'],
 					order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
+					raw: true,
 				});
-
-				mostplayed = mostplayed.map(item => item.dataValues);
 			} else {
-				let mostplayedGrouped = await DBOsuMultiGames.findAll({
-					attributes: ['matchId', 'beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
-					where: {
-						warmup: false,
-						beatmapId: {
-							[Op.gt]: 0,
-						},
-						tourneyMatch: true,
-					},
-					group: ['matchId', 'beatmapId'],
-					order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
-				});
-
-				let matchIds = [...new Set(mostplayedGrouped.map(item => item.matchId))];
-
-				let matchMakingMatchData = await DBOsuMultiMatches.findAll({
-					attributes: ['matchId'],
-					where: {
-						matchId: {
-							[Op.in]: matchIds
-						},
-						acronym: {
-							[Op.in]: matchMakingAcronyms
-						},
-					},
-					group: ['matchId']
-				});
-
-				let matchMakingMatchIds = [...new Set(matchMakingMatchData.map(item => item.matchId))];
-
-				mostplayed = await DBOsuMultiGames.findAll({
-					attributes: ['beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
-					where: {
-						warmup: false,
-						beatmapId: {
-							[Op.gt]: 0,
-						},
-						tourneyMatch: true,
-						matchId: {
-							[Op.notIn]: matchMakingMatchIds,
-						},
-					},
-					group: ['beatmapId'],
-					order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
-				});
-
-				mostplayed = mostplayed.map(item => item.dataValues);
+				// The database leaves out the matchmaking matches (loading every game of every match needs several GB of memory)
+				mostplayed = await getTourneyBeatmapPlaycounts();
 			}
 
 			let data = [];
