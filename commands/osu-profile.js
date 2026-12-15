@@ -331,7 +331,7 @@ async function getProfile(interaction, username, server, mode, showGraph, noLink
 				const linkedUser = await DBDiscordUsers.findOne({
 					attributes: ['userId'],
 					where: {
-						osuUserId: user.id
+						osuUserId: String(user.id)
 					}
 				});
 
@@ -584,7 +584,7 @@ async function drawTitle(input, server, mode) {
 	const discordUser = await DBDiscordUsers.findOne({
 		attributes: ['userId', 'patreon'],
 		where: {
-			osuUserId: user.id
+			osuUserId: String(user.id)
 		}
 	});
 
@@ -627,7 +627,7 @@ async function drawRank(input, interaction) {
 		const discordUser = await DBDiscordUsers.findOne({
 			attributes: ['osuDuelStarRating'],
 			where: {
-				osuUserId: user.id
+				osuUserId: String(user.id)
 			}
 		});
 

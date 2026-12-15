@@ -154,7 +154,7 @@ async function getPinnedScoresUser(interaction, username, limit, noLinkedAccount
 			const linkedUser = await DBDiscordUsers.findOne({
 				attributes: ['userId'],
 				where: {
-					osuUserId: user.id
+					osuUserId: String(user.id)
 				}
 			});
 

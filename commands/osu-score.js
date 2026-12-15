@@ -463,7 +463,7 @@ async function getScore(interaction, beatmap, username, server, mode, noLinkedAc
 				const linkedUser = await DBDiscordUsers.findOne({
 					attributes: ['userId'],
 					where: {
-						osuUserId: osuProfile.id
+						osuUserId: String(osuProfile.id)
 					}
 				});
 
@@ -707,7 +707,7 @@ async function getScore(interaction, beatmap, username, server, mode, noLinkedAc
 			const linkedUser = await DBDiscordUsers.findOne({
 				attributes: ['userId'],
 				where: {
-					osuUserId: osuUser.id
+					osuUserId: String(osuUser.id)
 				}
 			});
 
