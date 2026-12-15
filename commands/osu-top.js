@@ -1383,10 +1383,10 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 				if (!refreshMessage) {
 					refreshMessage = await interaction.followUp(refreshText);
 				} else {
-					await refreshMessage.edit(refreshText);
+					await interaction.webhook.editMessage(refreshMessage.id, refreshText);
 				}
 			} catch (err) {
-				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message' && err.code !== 'ChannelNotCached') {
+				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message' && err.code !== 'ChannelNotCached' && err.code !== 50001) {
 					console.error(err);
 				}
 			}
@@ -1414,7 +1414,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 	}
 
 	if (refreshMessage) {
-		await refreshMessage.edit(`Calculated pp for ${displayName}'s scores (${calculatedScores}/${totalScores})`).catch(() => { });
+		await interaction.webhook.editMessage(refreshMessage.id, `Calculated pp for ${displayName}'s scores (${calculatedScores}/${totalScores})`).catch(() => { });
 	}
 
 	//Sort scores by pp
@@ -1469,10 +1469,10 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 				if (!refreshMessage) {
 					refreshMessage = await interaction.followUp(refreshText);
 				} else {
-					await refreshMessage.edit(refreshText);
+					await interaction.webhook.editMessage(refreshMessage.id, refreshText);
 				}
 			} catch (err) {
-				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message' && err.code !== 'ChannelNotCached') {
+				if (err.message !== 'Invalid Webhook Token' && err.message !== 'Unknown Message' && err.code !== 'ChannelNotCached' && err.code !== 50001) {
 					console.error(err);
 				}
 			}
@@ -1512,7 +1512,7 @@ async function getTournamentTopPlayData(osuUserId, mode, interaction, mixed = fa
 	}
 
 	if (refreshMessage) {
-		await refreshMessage.edit(`Populated beatmaps for ${displayName}'s scores (${calculatedScores}/${totalScores})`).catch(() => { });
+		await interaction.webhook.editMessage(refreshMessage.id, `Populated beatmaps for ${displayName}'s scores (${calculatedScores}/${totalScores})`).catch(() => { });
 	}
 
 	let unrankedBonusPP = 416.6667 * (1 - (Math.pow(0.9994, beatmapSets.length)));

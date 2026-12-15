@@ -143,6 +143,10 @@ module.exports = {
 
 		//Get the user from the API if needed
 		if (!osuUser.osuUserId) {
+			if (!username) {
+				return await interaction.editReply('Could not find an osu! account for you. Please provide a username or connect your account with `/osu-link connect`.');
+			}
+
 			const osuApi = new osu.Api(process.env.OSUTOKENV1, {
 				// baseUrl: sets the base api url (default: https://osu.ppy.sh/api)
 				notFoundAsError: true, // Throw an error on not found instead of returning nothing. (default: true)
@@ -156,7 +160,7 @@ module.exports = {
 				osuUser.osuUserId = user.id;
 				osuUser.osuName = user.name;
 			} catch (error) {
-				return await interaction.editReply(`Could not find user \`${username.replace(/`/g, '')}\`.`);
+				return await interaction.editReply(`Could not find user \`${String(username).replace(/`/g, '')}\`.`);
 			}
 		}
 
