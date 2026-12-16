@@ -65,7 +65,7 @@ module.exports = async function (reaction, user) {
 						const starBoardMessageEmbed = new Discord.EmbedBuilder()
 							.setAuthor({ name: reaction.message.author.username, iconURL: reaction.message.author.displayAvatarURL() })
 							.setColor('#d9b51c')
-							.setDescription(reaction.message.content)
+							.setDescription(reaction.message.content || null)
 							.addFields(
 								{ name: 'Link', value: `[Open](https://discord.com/channels/${reaction.message.guild.id}/${reaction.message.channel.id}/${reaction.message.id})` },
 							)
@@ -80,9 +80,9 @@ module.exports = async function (reaction, user) {
 						if (starBoardedMessage.starBoardMessageStarsQuantityMax <= reaction.count || starBoardedMessage.starBoardMessageStarsQuantityMax == null) {
 							starBoardedMessage.starBoardMessageStarsQuantityMax = reaction.count;
 							starBoardedMessage.save();
-							return message.edit(`${reaction.count} ⭐ in <#${reaction.message.channel.id}>`, starBoardMessageEmbed);
+							return message.edit({ content: `${reaction.count} ⭐ in <#${reaction.message.channel.id}>`, embeds: [starBoardMessageEmbed] });
 						} else {
-							return message.edit(`${reaction.count} ⭐ in <#${reaction.message.channel.id}>\nMaximum ⭐: ${starBoardedMessage.starBoardMessageStarsQuantityMax}`, starBoardMessageEmbed);
+							return message.edit({ content: `${reaction.count} ⭐ in <#${reaction.message.channel.id}>\nMaximum ⭐: ${starBoardedMessage.starBoardMessageStarsQuantityMax}`, embeds: [starBoardMessageEmbed] });
 						}
 					}
 				}
@@ -91,7 +91,7 @@ module.exports = async function (reaction, user) {
 				const starBoardMessageEmbed = new Discord.EmbedBuilder()
 					.setAuthor({ name: reaction.message.author.username, iconURL: reaction.message.author.displayAvatarURL() })
 					.setColor('#d9b51c')
-					.setDescription(reaction.message.content)
+					.setDescription(reaction.message.content || null)
 					.addFields(
 						{ name: 'Link', value: `[Open](https://discord.com/channels/${reaction.message.guild.id}/${reaction.message.channel.id}/${reaction.message.id})` },
 					)
@@ -152,7 +152,7 @@ module.exports = async function (reaction, user) {
 				}
 
 				const starBoardMessage = await channel.send({ content: `${reaction.count} ⭐ in <#${reaction.message.channel.id}>`, embeds: [starBoardMessageEmbed] });
-				DBStarBoardMessages.create({ originalChannelId: reaction.message.channel.id, originalMessageId: reaction.message.id, starBoardChannelId: starBoardMessage.channel.id, starBoardMessageId: starBoardMessage.id, starBoardedMessagestarBoardMessageStarsQuantityMax: 1 });
+				DBStarBoardMessages.create({ originalChannelId: reaction.message.channel.id, originalMessageId: reaction.message.id, starBoardChannelId: starBoardMessage.channel.id, starBoardMessageId: starBoardMessage.id, starBoardMessageStarsQuantityMax: 1 });
 			}
 		}
 

@@ -183,7 +183,7 @@ module.exports = async function (reaction, user) {
 						const starBoardMessageEmbed = new Discord.EmbedBuilder()
 							.setAuthor({ name: reaction.message.author.username, iconURL: reaction.message.author.displayAvatarURL() })
 							.setColor('#d9b51c')
-							.setDescription(reaction.message.content)
+							.setDescription(reaction.message.content || null)
 							.addFields(
 								{ name: 'Link', value: `[Open](https://discord.com/channels/${reaction.message.guild.id}/${reaction.message.channel.id}/${reaction.message.id})` },
 							)
@@ -199,7 +199,7 @@ module.exports = async function (reaction, user) {
 							starBoardedMessage.save();
 						}
 
-						return message.edit(`${reaction.count} ⭐ in <#${reaction.message.channel.id}>\nMaximum ⭐: ${starBoardedMessage.starBoardMessageStarsQuantityMax}`, starBoardMessageEmbed);
+						return message.edit({ content: `${reaction.count} ⭐ in <#${reaction.message.channel.id}>\nMaximum ⭐: ${starBoardedMessage.starBoardMessageStarsQuantityMax}`, embeds: [starBoardMessageEmbed] });
 					}
 				}
 			}
