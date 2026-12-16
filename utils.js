@@ -4828,15 +4828,17 @@ module.exports = {
 			const matchIdColumn = queryGenerator.quoteIdentifier(DBOsuMultiMatches.rawAttributes.matchId.field || 'matchId');
 			const acronymColumn = queryGenerator.quoteIdentifier(DBOsuMultiMatches.rawAttributes.acronym.field || 'acronym');
 			const acronyms = matchMakingAcronyms.map(acronym => queryGenerator.escape(acronym)).join(', ');
-			const matchMakingMatches = `(SELECT ${matchIdColumn} FROM ${queryGenerator.quoteTable(DBOsuMultiMatches.getTableName())} WHERE ${acronymColumn} IN (${acronyms}))`;
+			const gameMatchIdColumn = queryGenerator.quoteIdentifier(DBOsuMultiGames.rawAttributes.matchId.field || 'matchId');
+			// NOT EXISTS (anti join) instead of NOT IN (subquery): with a large list NOT IN can fall back to comparing every game with every matchmaking match, which ran for over 50 minutes
+			const notMatchMaking = `NOT EXISTS (SELECT 1 FROM ${queryGenerator.quoteTable(DBOsuMultiMatches.getTableName())} AS "mm" WHERE "mm".${matchIdColumn} = "DBOsuMultiGames".${gameMatchIdColumn} AND "mm".${acronymColumn} IN (${acronyms}))`;
 
 			const rows = await DBOsuMultiGames.findAll({
 				attributes: ['beatmapId', [Sequelize.fn('SUM', Sequelize.col('scores')), 'playcount']],
 				where: {
-					...filter,
-					matchId: {
-						[Op.notIn]: Sequelize.literal(matchMakingMatches),
-					},
+					[Op.and]: [
+						filter,
+						Sequelize.literal(notMatchMaking),
+					],
 				},
 				group: ['beatmapId'],
 				order: [[Sequelize.fn('SUM', Sequelize.col('scores')), 'DESC']],
