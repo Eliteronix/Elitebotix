@@ -178,6 +178,18 @@ manager.on('shardCreate', shard => {
 		shardMetrics.handleMessage(message);
 	});
 
+	// Tell all shards when one exits, their pending broadcastEval calls to it would never settle
+	shard.on('death', () => {
+		const at = Date.now();
+		manager.shards.forEach(otherShard => {
+			if (otherShard.id === shard.id) {
+				return;
+			}
+			otherShard.send({ type: 'shardDied', shardId: shard.id, at })
+				.catch(() => { /* shard not reachable */ });
+		});
+	});
+
 	// Listeing for the ready event on shard.
 	shard.on('ready', () => {
 		// console.log(`[DEBUG/SHARD] Shard ${shard.id} connected to Discord's Gateway.`);

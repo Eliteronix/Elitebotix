@@ -16,7 +16,7 @@ const REPORT_INTERVAL_MS = 15000;
 const LAG_TICK_MS = 100;
 const GC_SLOW_MS = 500;                      // log single garbage collection pauses at least this long
 const BROADCAST_SLOW_MS = 5 * 60 * 1000;     // log broadcastEval calls pending longer than this
-const BROADCAST_TIMEOUT_MS = 30 * 60 * 1000; // reject them after this, a call to an exited shard never settles
+const BROADCAST_TIMEOUT_MS = 15 * 60 * 1000; // reject them after this, a call to an exited shard never settles
 
 // Gateway related events of the discord.js Client that are counted per shard
 const GATEWAY_EVENTS = ['shardDisconnect', 'shardReconnecting', 'shardResume', 'shardError', 'invalidated'];
@@ -111,6 +111,7 @@ function startShardReporterUnsafe(client) {
 
 	// Track broadcastEval calls that have not settled yet
 	const pendingBroadcasts = new Map();
+	const abortBroadcast = new Map(); // id -> function(reason) that rejects the pending call
 	let nextBroadcastId = 0;
 
 	if (client.shard && typeof client.shard.broadcastEval === 'function') {
@@ -160,10 +161,21 @@ function startShardReporterUnsafe(client) {
 			slowTimer.unref();
 			timeoutTimer.unref();
 
+			abortBroadcast.set(id, (reason) => {
+				clearTimeout(slowTimer);
+				clearTimeout(timeoutTimer);
+				pendingBroadcasts.delete(id);
+				abortBroadcast.delete(id);
+				// eslint-disable-next-line no-console
+				console.warn(`${label} aborted after ${Math.round((Date.now() - startedAt) / 1000)}s: ${reason}`);
+				reject(new Error(`broadcastEval aborted (${reason})`));
+			});
+
 			const settle = () => {
 				clearTimeout(slowTimer);
 				clearTimeout(timeoutTimer);
 				pendingBroadcasts.delete(id);
+				abortBroadcast.delete(id);
 
 				if (wasSlow) {
 					// eslint-disable-next-line no-console
@@ -180,6 +192,21 @@ function startShardReporterUnsafe(client) {
 			});
 		});
 	}
+
+	// A call to a shard that exits while the call is in flight never settles, so the manager tells
+	// every shard when one dies and the calls started before that moment are rejected right away
+	process.on('message', (message) => {
+		if (!message || message.type !== 'shardDied') {
+			return;
+		}
+
+		for (const [id, abort] of [...abortBroadcast.entries()]) {
+			const startedAt = pendingBroadcasts.get(id);
+			if (startedAt === undefined || startedAt <= message.at) {
+				abort(`shard ${message.shardId} exited`);
+			}
+		}
+	});
 
 	// Gateway events
 	for (const eventName of GATEWAY_EVENTS) {

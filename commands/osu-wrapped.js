@@ -392,7 +392,15 @@ module.exports = {
 						matchesLost++;
 					}
 				} else if (gameScores[0].teamType === 2) {
-					let ownScores = matchScores.filter(score => score.osuUserId.toString() === osuUser.osuUserId);
+					let ownScores = gameScores.filter(score => score.osuUserId.toString() === String(osuUser.osuUserId));
+
+					if (!ownScores.length) {
+						ownScores = matchScores.filter(score => score.osuUserId.toString() === String(osuUser.osuUserId));
+					}
+
+					if (!ownScores.length) {
+						continue;
+					}
 
 					let team = ownScores[0].team;
 
