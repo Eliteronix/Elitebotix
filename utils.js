@@ -6573,16 +6573,33 @@ module.exports = {
 											osuUser.osuName = await getOsuPlayerName(osuUser.osuUserId);
 										}
 
+										const medalTitle = `${osuUser.osuName} unlocked the medal ${medalName}`;
+
+										// Temporary guard while the cause of the repeated medal messages is not found: a medal is only
+										// ever unlocked once per user, so never announce it twice in the same channel (per process).
+										// The log line shows why the date check above let it through
+										c.osuMedalsAnnounced = c.osuMedalsAnnounced || new Set();
+										const medalKey = `${osuUser.osuUserId}|${guildTrackers[i].channelId}|${medalName}`;
+
+										if (c.osuMedalsAnnounced.has(medalKey)) {
+											continue;
+										}
+
+										c.osuMedalsAnnounced.add(medalKey);
+
+										// eslint-disable-next-line no-console
+										console.log(`osu! track medal ${medalName} for ${osuUser.osuUserId}: raw_date ${osuUser.osuUser.events[j].raw_date}, parsed ${new Date(osuUser.osuUser.events[j].raw_date).toISOString()}, lastUpdated ${new Date(lastUpdated).toISOString()}, now ${new Date().toISOString()}`);
+
 										const Discord = require('discord.js');
 										let medalEmbed = new Discord.EmbedBuilder()
 											.setColor('#583DA9')
-											.setTitle(`${osuUser.osuName} unlocked the medal ${medalName}`)
+											.setTitle(medalTitle)
 											.setThumbnail(medal.link)
 											.setDescription(medal.description)
 											.addFields([{ name: 'Medal Group', value: medal.grouping }]);
 
 										if (medal.instructions) {
-											medalEmbed.addFields([{ name: 'Medal Hint', value: medal.instructions.replace('<b>', '**').replace('</b>', '**').replace('<i>', '*').replace('</i>', '*') }]);
+											medalEmbed.addFields([{ name: 'Medal Hint', value: medal.instructions.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?b>/gi, '**').replace(/<\/?i>/gi, '*') }]);
 										}
 
 										try {
