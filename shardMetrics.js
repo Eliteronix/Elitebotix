@@ -213,6 +213,11 @@ function startShardReporterUnsafe(client) {
 		client.on(eventName, (...args) => {
 			sendToManager({ type: 'shardEvent', shardId: getShardId(), event: eventName });
 
+			// Routine reconnect/resume pairs only go to the metrics, they are logged only when something is off
+			if (eventName === 'shardReconnecting' || eventName === 'shardResume') {
+				return;
+			}
+
 			// console.warn on purpose: console.error is wrapped in bot.js and counted as an error
 			// eslint-disable-next-line no-console
 			console.warn(`[${getShardId()}] gateway event ${eventName}`, eventName === 'shardDisconnect' ? `code ${args[0]?.code}` : '');
