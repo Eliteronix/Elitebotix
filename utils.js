@@ -6589,7 +6589,7 @@ module.exports = {
 										c.osuMedalsAnnounced.add(medalKey);
 
 										// eslint-disable-next-line no-console
-										console.log(`osu! track medal ${medalName} for ${osuUser.osuUserId}: raw_date ${osuUser.osuUser.events[j].raw_date}, parsed ${new Date(osuUser.osuUser.events[j].raw_date).toISOString()}, lastUpdated ${new Date(lastUpdated).toISOString()}, now ${new Date().toISOString()}`);
+										console.log(`osu! track medal ${medalName} for ${osuUser.osuUserId}: raw_date ${osuUser.osuUser.events[j].raw_date}, parsed ${new Date(osuUser.osuUser.events[j].raw_date)}, lastUpdated ${new Date(lastUpdated)}, now ${new Date()}`);
 
 										const Discord = require('discord.js');
 										let medalEmbed = new Discord.EmbedBuilder()
@@ -7336,7 +7336,7 @@ module.exports = {
 					}
 					console.error('Error in osu! track', err);
 				}
-			}, { context: { osuUser: osuUser, lastUpdated: osuTracker.updatedAt } });
+			}, { context: { osuUser: osuUser, lastUpdated: osuTracker.dataValues.updatedAt } });
 
 			// console.log(`Finished processing ${osuTracker.osuUserId}...`);
 
@@ -8655,6 +8655,10 @@ module.exports = {
 				message: message,
 				crosspost: crosspost
 			}
+		}).catch((error) => {
+			// Fire and forget: a shard that exits while this runs must not become an unhandled rejection
+			// eslint-disable-next-line no-console
+			console.warn('utils.js sendMessageToLogChannel | broadcastEval failed:', error.message);
 		});
 	},
 	async getUserData(interaction, username) {
