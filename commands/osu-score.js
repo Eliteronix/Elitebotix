@@ -382,7 +382,7 @@ async function getScore(interaction, beatmap, username, server, mode, noLinkedAc
 
 		if (mods !== 'all' && mods !== 'best') {
 			// Turn mods into array
-			mods = mods.match(/.{1,2}/g);
+			mods = mods.match(/.{1,2}/g) || [];
 
 			if (mods.includes('CL')) {
 				modsIncludeCL = true;

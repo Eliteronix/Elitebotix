@@ -340,7 +340,14 @@ module.exports = {
 			for (let i = 0; i < multiScores.length; i++) {
 				let score = multiScores[i];
 
-				let match = multiMatches.find(match => match.matchId === score.matchId);
+				let match = multiMatches.find(match => String(match.matchId) === String(score.matchId));
+
+				if (!match) {
+					// The match is not in the database (anymore), keep the score without match info
+					score.matchName = '';
+					score.acronym = '';
+					continue;
+				}
 
 				score.matchName = match.matchName;
 				score.acronym = match.acronym;
@@ -392,6 +399,10 @@ module.exports = {
 			if (!scoresArray.length) {
 				return interaction.followUp({ content: 'The map doesn\'t have any submitted scores.' });
 			}
+		}
+
+		if (!scoresArray.length) {
+			return interaction.followUp({ content: 'The map doesn\'t have any submitted scores.' });
 		}
 
 		if (amount > scoresArray.length) {

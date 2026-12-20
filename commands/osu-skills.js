@@ -1062,10 +1062,13 @@ async function getOsuSkills(interaction, username, scaled, scoringType, tourneyM
 			})();
 		})
 		.catch(async (err) => {
+			// username can be undefined here (no name given and no linked account)
+			const displayName = String(username ?? 'the user').replace(/`/g, '');
+
 			if (err.message === 'Not found') {
-				await interaction.followUp(`Could not find user \`${username.replace(/`/g, '')}\`.`);
+				await interaction.followUp(`Could not find user \`${displayName}\`.`);
 			} else if (err.message === 'No standard plays') {
-				await interaction.followUp(`Could not find any standard plays for user \`${username.replace(/`/g, '')}\`.`);
+				await interaction.followUp(`Could not find any standard plays for user \`${displayName}\`.`);
 			} else if (err.message !== 'Unknown Message') {
 				console.error(err);
 			}
