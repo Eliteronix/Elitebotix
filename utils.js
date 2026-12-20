@@ -2,6 +2,7 @@ const { DBGuilds, DBDiscordUsers, DBServerUserActivity, DBProcessQueue, DBActivi
 const { leaderboardEntriesPerPage, logBroadcastEval, traceOsuAPICalls, matchMakingAcronyms } = require('./config.json');
 const Canvas = require('@napi-rs/canvas');
 const ELITEBOTIX_USER_AGENT = 'Elitebotix (+https://github.com/Eliteronix/elitebotix)';
+const DEFAULT_EXCLUDED_BEATMAP_IDS = [2981510];
 const Discord = require('discord.js');
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 const osu = require('node-osu');
@@ -5882,7 +5883,7 @@ module.exports = {
 					c.currentMatchesUpdateStarted = null;
 				}
 			}
-		// The unique value keeps discord.js from merging this call with one that is still running
+			// The unique value keeps discord.js from merging this call with one that is still running
 		}, { context: { requestId: `${Date.now()}-${Math.random()}` } }).catch((error) => {
 			console.error('Error in updateCurrentMatchesChannel broadcastEval', error.message);
 		});
@@ -6092,7 +6093,7 @@ module.exports = {
 			avoidMaps = input.avoidMaps;
 		}
 
-		let finalAvoidList = [];
+		let finalAvoidList = DEFAULT_EXCLUDED_BEATMAP_IDS.map(id => id.toString());;
 		for (let i = 0; i < avoidMaps.length; i++) {
 			if (!finalAvoidList.includes(avoidMaps[i])) {
 				finalAvoidList.push(avoidMaps[i]);
