@@ -144,7 +144,7 @@ function startShardReporterUnsafe(client) {
 		const label = `[${getShardId()}] broadcastEval #${id} from ${caller}`;
 		let wasSlow = false;
 
-		return new Promise((resolve, reject) => {
+		const watched = new Promise((resolve, reject) => {
 			const slowTimer = setTimeout(() => {
 				wasSlow = true;
 				// eslint-disable-next-line no-console
@@ -191,6 +191,17 @@ function startShardReporterUnsafe(client) {
 				reject(error);
 			});
 		});
+
+		// Many callers fire a broadcastEval without waiting for it. A call that is aborted or times out because a
+		// shard exited has already been logged, so it must not also end up as an unhandled rejection there.
+		// Callers that await the call still get the rejection, other errors are passed on as before.
+		watched.catch((error) => {
+			if (!/^broadcastEval (aborted|timed out)/.test(error && error.message)) {
+				throw error;
+			}
+		});
+
+		return watched;
 	}
 
 	// A call to a shard that exits while the call is in flight never settles, so the manager tells

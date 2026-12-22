@@ -88,7 +88,7 @@ module.exports = {
 			await interaction.editReply(data.join('\n'));
 		} catch (e) {
 			if (e.message !== 'Error [GuildMembersTimeout]: Members didn\'t arrive in time.') {
-				console.error('commands/ship.js | Get ship member', interaction, e);
+				console.error('commands/ship.js | Get ship member', e);
 			}
 
 			await interaction.editReply('Error, please try again later.');
@@ -99,22 +99,38 @@ module.exports = {
 async function getName(interaction, argument) {
 	let name = argument;
 
-	if (name.replace('!', '').match(/<@\d+>/gm)) {
-		let id = name.replace('!', '').replace('<@', '').replace('>', '');
+	const mention = argument.match(/<@!?(\d+)>/);
 
-		name = interaction.client.users.fetch(id);
+	// The argument can contain more than just the mention (pasted text), only the id inside the mention is an id
+	if (mention) {
+		const id = mention[1];
+		let resolvedName = null;
+
+		try {
+			const user = await interaction.client.users.fetch(id);
+			resolvedName = user.displayName || user.username;
+		} catch (e) {
+			// Unknown user, keep the text as it is
+		}
 
 		if (interaction.guild) {
-			//Get bot member
-			let member = null;
+			try {
+				//Get bot member
+				const members = await interaction.guild.members.fetch({ user: [id], time: 300000 });
+				const member = members.first();
 
-			member = await interaction.guild.members.fetch({ user: [id], time: 300000 });
-
-			member = member.first();
-
-			if (member && member.displayName) {
-				name = member.displayName;
+				if (member && member.displayName) {
+					resolvedName = member.displayName;
+				}
+			} catch (e) {
+				if (!resolvedName) {
+					throw e;
+				}
 			}
+		}
+
+		if (resolvedName) {
+			name = argument.replace(mention[0], resolvedName);
 		}
 	}
 

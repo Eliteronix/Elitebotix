@@ -19,6 +19,34 @@ const osuPlayerNameCache = {};
 const activityRolesCache = {};
 const failedRefreshes = new Map();    // `${beatmapId}-${modBits}` -> timestamp
 
+// Decoding an empty or half written image file panics inside the native canvas library and takes the whole shard
+// process down (src\image.rs panic), so cached images are checked before they are loaded. Several shards download
+// the same avatars and covers into the same files and can read a file while another shard is still writing it.
+async function loadCachedImage(path) {
+	const fs = require('fs');
+
+	let size;
+
+	try {
+		size = fs.statSync(path).size;
+	} catch (err) {
+		// Does not exist, loadImage reports it as usual
+		return await Canvas.loadImage(path);
+	}
+
+	if (size < 100) {
+		try {
+			fs.unlinkSync(path);
+		} catch (err) {
+			// Another shard may have removed or replaced it already
+		}
+
+		throw new Error(`Cached image ${path} is empty or incomplete (${size} bytes)`);
+	}
+
+	return await Canvas.loadImage(path);
+}
+
 module.exports = {
 	ELITEBOTIX_USER_AGENT,
 	getGuildPrefix: async function (msg) {
@@ -7651,7 +7679,7 @@ module.exports = {
 		}
 
 		try {
-			return await Canvas.loadImage(path);
+			return await loadCachedImage(path);
 		} catch (err) {
 			return null;
 		}
@@ -7722,7 +7750,7 @@ module.exports = {
 			console.error(err);
 		}
 
-		return await Canvas.loadImage(path);
+		return await loadCachedImage(path);
 	},
 	async getBeatmapSlimcover(beatmapsetId, beatmapId, client) {
 		const fs = require('fs');
@@ -7790,7 +7818,7 @@ module.exports = {
 			console.error(err);
 		}
 
-		return await Canvas.loadImage(path);
+		return await loadCachedImage(path);
 	},
 	async getAvatar(osuUserId, client) {
 		const fs = require('fs');
@@ -7843,7 +7871,7 @@ module.exports = {
 		let loadedImage;
 
 		try {
-			loadedImage = await Canvas.loadImage(path);
+			loadedImage = await loadCachedImage(path);
 		} catch (err) {
 			loadedImage = await Canvas.loadImage('./other/defaultAvatar.png');
 		}
@@ -7884,7 +7912,7 @@ module.exports = {
 			console.error(err);
 		}
 
-		return await Canvas.loadImage(path);
+		return await loadCachedImage(path);
 	},
 	async awaitWebRequestPermission(request, client) {
 		// If there is no process.send, we are not in a child process and can proceed directly
