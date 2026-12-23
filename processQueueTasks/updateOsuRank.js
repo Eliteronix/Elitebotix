@@ -450,14 +450,14 @@ module.exports = {
 					let member = null;
 
 					try {
-						member = await guild.members.fetch({ user: [discordUserId], time: 300000 })
+						member = await guild.members.fetch({ user: [discordUserId], time: 60000 })
 							.catch((err) => {
 								throw new Error(err);
 							});
 
 						member = member.first();
 					} catch (e) {
-						if (e.message !== 'Members didn\'t arrive in time.') {
+						if (!/Members didn't arrive in time/.test(e.message)) {
 							console.error('processQueueTasks/updateOsuRank.js | get ecs2021 member', e);
 							return;
 						}
@@ -531,14 +531,14 @@ module.exports = {
 					let member = null;
 
 					try {
-						member = await guild.members.fetch({ user: [discordUserId], time: 300000 })
+						member = await guild.members.fetch({ user: [discordUserId], time: 60000 })
 							.catch((err) => {
 								throw new Error(err);
 							});
 
 						member = member.first();
 					} catch (e) {
-						if (e.message !== 'Members didn\'t arrive in time.') {
+						if (!/Members didn't arrive in time/.test(e.message)) {
 							console.error('processQueueTasks/updateOsuRank.js | get ecw2022 member', e, 'message', e.message);
 							return;
 						}

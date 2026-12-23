@@ -58,7 +58,7 @@ const PROBLEM_REGEX = /error|exception|unhandled|rejection|failed|timeout|timed 
 const GATEWAY_EVENT_REGEX = /\[(\d+)\] gateway event (\w+)/;
 const SHARD_START_REGEX = /Shard (\d+) is ready with PID/;
 // Messages that are no problems by themselves (node prints the first one when a process with an attached inspector exits)
-const IGNORED_REGEX = /Waiting for the debugger to disconnect|broadcastEval aborted \(shard \d+ exited\)|aborted after \d+s: broadcastEval aborted|Match \d+ unverified/;
+const IGNORED_REGEX = /Waiting for the debugger to disconnect|broadcastEval aborted \(shard \d+ exited\)|aborted after \d+s: shard \d+ exited|Match \d+ unverified/;
 const OSU_PAUSE_REGEX = /locally paused after rate limit|rate limited \(429\), pausing/i;
 
 function parseTimestamp(line) {
