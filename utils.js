@@ -19,6 +19,8 @@ const osuPlayerNameCache = {};
 const activityRolesCache = {};
 const failedRefreshes = new Map();    // `${beatmapId}-${modBits}` -> timestamp
 
+const missingModImages = new Set();
+
 // Writes a download into a temporary file and renames it when it is complete, so other shards never read a half written
 // image. Errors of the write stream must be handled here, an unhandled stream error ends up as uncaughtException and
 // kills the whole shard process.
@@ -174,6 +176,17 @@ module.exports = {
 
 		if (mod) {
 			path = `other/mods/${mod}.png`;
+
+			// Mods without an icon (new lazer mods) get a generic icon, a missing file makes loadImage reject with 'Invalid URL'
+			if (!require('fs').existsSync(path)) {
+				// Goes to the error log (and so into the daily digest), once per mod and process
+				if (!missingModImages.has(mod)) {
+					missingModImages.add(mod);
+					console.error(`utils.js | getModImage | Missing mod icon other/mods/${mod}.png, using unknown.png`);
+				}
+
+				path = 'other/mods/unknown.png';
+			}
 		}
 
 		return path;
