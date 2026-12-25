@@ -1726,7 +1726,26 @@ module.exports = {
 				}
 
 				//Send attachment
-				await interaction.channel.send({ content: `The leaderboard consists of all players${serverHint} that have their osu! account connected to the bot.${messageToAuthor}\nUse </osu-link connect:${interaction.client.slashCommandData.find(command => command.name === 'osu-link').id}> to connect your osu! account.\nData is being updated once a day or when </osu-duel rating:${interaction.client.slashCommandData.find(command => command.name === 'osu-duel').id}> is being used.`, files: files, components: components });
+				const leaderboardMessage = { content: `The leaderboard consists of all players${serverHint} that have their osu! account connected to the bot.${messageToAuthor}\nUse </osu-link connect:${interaction.client.slashCommandData.find(command => command.name === 'osu-link').id}> to connect your osu! account.\nData is being updated once a day or when </osu-duel rating:${interaction.client.slashCommandData.find(command => command.name === 'osu-duel').id}> is being used.`, files: files, components: components };
+
+				// The bot can't post into channels it is not part of (the command was used as user install in a DM, group DM or
+				// a server without the bot): interaction.channel is then null or sending fails with Missing Access / Missing Permissions
+				let leaderboardSent = false;
+
+				if (interaction.channel) {
+					try {
+						await interaction.channel.send(leaderboardMessage);
+						leaderboardSent = true;
+					} catch (error) {
+						if (error.code !== 50001 && error.code !== 50013) {
+							throw error;
+						}
+					}
+				}
+
+				if (!leaderboardSent && interaction.id) {
+					await interaction.followUp(leaderboardMessage);
+				}
 			} else if (interaction.options._subcommand === 'data') {
 				try {
 					await interaction.deferReply({ flags: MessageFlags.Ephemeral });
