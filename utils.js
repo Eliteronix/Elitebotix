@@ -19,6 +19,47 @@ const osuPlayerNameCache = {};
 const activityRolesCache = {};
 const failedRefreshes = new Map();    // `${beatmapId}-${modBits}` -> timestamp
 
+// Writes a download into a temporary file and renames it when it is complete, so other shards never read a half written
+// image. Errors of the write stream must be handled here, an unhandled stream error ends up as uncaughtException and
+// kills the whole shard process.
+function writeStreamToFile(readable, destination) {
+	const fs = require('fs');
+	const nodePath = require('path');
+
+	return new Promise((resolve, reject) => {
+		const tempPath = `${destination}.${process.pid}.tmp`;
+
+		try {
+			fs.mkdirSync(nodePath.dirname(destination), { recursive: true });
+		} catch (err) {
+			// The write stream reports a real problem below
+		}
+
+		const fileStream = fs.createWriteStream(tempPath);
+
+		const fail = (err) => {
+			readable.unpipe(fileStream);
+			fileStream.destroy();
+			fs.unlink(tempPath, () => reject(err));
+		};
+
+		readable.on('error', fail);
+		fileStream.on('error', fail);
+		fileStream.on('finish', () => {
+			try {
+				fs.renameSync(tempPath, destination);
+			} catch (err) {
+				// The target can be locked by another shard that is reading it right now, that copy is just as good
+				fs.unlink(tempPath, () => { });
+			}
+
+			resolve();
+		});
+
+		readable.pipe(fileStream);
+	});
+}
+
 // Decoding an empty or half written image file panics inside the native canvas library and takes the whole shard
 // process down (src\image.rs panic), so cached images are checked before they are loaded. Several shards download
 // the same avatars and covers into the same files and can read a file while another shard is still writing it.
@@ -4760,16 +4801,7 @@ module.exports = {
 			if (forceDownload || !fs.existsSync(path)) {
 				const res = await fetch(`https://beatconnect.io/b/${dbBeatmap.beatmapsetId}`);
 
-				await new Promise((resolve, reject) => {
-					const fileStream = fs.createWriteStream(`./mapsets/${dbBeatmap.beatmapsetId}.osr`);
-					res.body.pipe(fileStream);
-					res.body.on('error', (err) => {
-						reject(err);
-					});
-					fileStream.on('finish', function () {
-						resolve();
-					});
-				});
+				await writeStreamToFile(res.body, `./mapsets/${dbBeatmap.beatmapsetId}.osr`);
 			}
 		} catch (err) {
 			console.error(err);
@@ -7661,16 +7693,7 @@ module.exports = {
 							});
 						});
 					} else {
-						await new Promise((resolve, reject) => {
-							const fileStream = fs.createWriteStream(`./listcovers/${beatmapsetId}.jpg`);
-							res.body.pipe(fileStream);
-							res.body.on('error', (err) => {
-								reject(err);
-							});
-							fileStream.on('finish', function () {
-								resolve();
-							});
-						});
+						await writeStreamToFile(res.body, `./listcovers/${beatmapsetId}.jpg`);
 					}
 				}
 			}
@@ -7733,16 +7756,7 @@ module.exports = {
 							});
 						});
 					} else {
-						await new Promise((resolve, reject) => {
-							const fileStream = fs.createWriteStream(`./beatmapcovers/${beatmapsetId}.jpg`);
-							res.body.pipe(fileStream);
-							res.body.on('error', (err) => {
-								reject(err);
-							});
-							fileStream.on('finish', function () {
-								resolve();
-							});
-						});
+						await writeStreamToFile(res.body, `./beatmapcovers/${beatmapsetId}.jpg`);
 					}
 				}
 			}
@@ -7801,16 +7815,7 @@ module.exports = {
 							});
 						});
 					} else {
-						await new Promise((resolve, reject) => {
-							const fileStream = fs.createWriteStream(`./slimcovers/${beatmapsetId}.jpg`);
-							res.body.pipe(fileStream);
-							res.body.on('error', (err) => {
-								reject(err);
-							});
-							fileStream.on('finish', function () {
-								resolve();
-							});
-						});
+						await writeStreamToFile(res.body, `./slimcovers/${beatmapsetId}.jpg`);
 					}
 				}
 			}
@@ -7851,16 +7856,7 @@ module.exports = {
 							});
 						});
 					} else {
-						await new Promise((resolve, reject) => {
-							const fileStream = fs.createWriteStream(`./avatars/${osuUserId}.png`);
-							res.body.pipe(fileStream);
-							res.body.on('error', (err) => {
-								reject(err);
-							});
-							fileStream.on('finish', function () {
-								resolve();
-							});
-						});
+						await writeStreamToFile(res.body, `./avatars/${osuUserId}.png`);
 					}
 				}
 			}
@@ -7896,16 +7892,7 @@ module.exports = {
 				if (permission) {
 					const res = await fetch(`https://assets.ppy.sh/profile-badges/${badgeName}`, { headers: { 'User-Agent': ELITEBOTIX_USER_AGENT } });
 
-					await new Promise((resolve, reject) => {
-						const fileStream = fs.createWriteStream(`./badges/${badgeName.replaceAll('/', '_').replaceAll('?', '__')}`);
-						res.body.pipe(fileStream);
-						res.body.on('error', (err) => {
-							reject(err);
-						});
-						fileStream.on('finish', function () {
-							resolve();
-						});
-					});
+					await writeStreamToFile(res.body, `./badges/${badgeName.replaceAll('/', '_').replaceAll('?', '__')}`);
 				}
 			}
 		} catch (err) {

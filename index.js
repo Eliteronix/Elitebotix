@@ -153,7 +153,8 @@ let manager = new ShardingManager('./bot.js', {
 	token: process.env.BOTTOKEN,
 	execArgv: ['--use_strict', '--unhandled-rejections=warn', '--max-old-space-size=4096'],
 	totalShards: 'auto',
-	timeout: 30000,
+	// A respawned shard has to load its guilds, which takes longer than 30s while the database or Discord is slow
+	timeout: 120000,
 });
 
 if (process.env.SERVER === 'Dev') {
@@ -161,7 +162,7 @@ if (process.env.SERVER === 'Dev') {
 		token: process.env.BOTTOKEN,
 		execArgv: ['--use_strict', '--unhandled-rejections=warn', '--max-old-space-size=4096', '--cpu-prof', '--cpu-prof-dir', process.env.DEVPROFILEPATH],
 		totalShards: 1,
-		timeout: 30000,
+		timeout: 120000,
 	});
 }
 
