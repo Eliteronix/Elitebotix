@@ -61,14 +61,16 @@ const SHARD_START_REGEX = /Shard (\d+) is ready with PID/;
 const IGNORED_REGEX = /Waiting for the debugger to disconnect|broadcastEval aborted \(shard \d+ exited\)|aborted after \d+s: shard \d+ exited|Match \d+ unverified/;
 const OSU_PAUSE_REGEX = /locally paused after rate limit|rate limited \(429\), pausing/i;
 
+// The Bancho log writes 'YYYY-MM-DD HH:MM:SS' (with a space), the others 'YYYY-MM-DDTHH:MM:SS'. Without a parsed timestamp a line gets
+// the time of the file and old lines are reported again every day.
 function parseTimestamp(line) {
-	const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(line);
+	const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/.exec(line);
 	return match ? Date.UTC(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +match[6]) : null;
 }
 
 function signature(line) {
 	return line
-		.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z?:?\s*/, '')
+		.replace(/^\d{4}-\d{2}-\d{2}[T ][\d:.]+Z?:?\s*/, '')
 		.replace(/\[\d+\]/g, '[#]')
 		.replace(/0x[0-9a-f]+/gi, '0x#')
 		.replace(/\d+/g, '#')
@@ -111,7 +113,7 @@ async function* readEntries(file, mtimeMs) {
 
 		// The bot writes a timestamp in front of every line, also in front of stack trace lines. Those belong to the
 		// entry before, which can be seen on what follows the timestamp: indentation or a closing bracket.
-		const rest = line.replace(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?:?/, '');
+		const rest = line.replace(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?:?/, '');
 		const isContinuation = timestamp === null
 			? /^\s/.test(line) || line.startsWith('}')
 			: /^ {2,}|^\t|^ ?[}\])]/.test(rest);
