@@ -364,15 +364,26 @@ async function getScore(interaction, beatmap, username, server, mode, noLinkedAc
 			return await interaction.followUp(`Could not find user \`${username.replace(/`/g, '')}\`.`);
 		}
 
-		let userBeatmapScores = await getOsuBeatmapUserScoresV2({
-			client: interaction.client,
-			beatmap: beatmap.beatmapId,
-			osuUserId: osuProfile.id,
-			params: {
-				legacy_only: onlyStable ? 1 : 0,
-				ruleset: getLinkModeName(mode),
+		let userBeatmapScores;
+
+		try {
+			userBeatmapScores = await getOsuBeatmapUserScoresV2({
+				client: interaction.client,
+				beatmap: beatmap.beatmapId,
+				osuUserId: osuProfile.id,
+				params: {
+					legacy_only: onlyStable ? 1 : 0,
+					ruleset: getLinkModeName(mode),
+				}
+			});
+		} catch (err) {
+			// The beatmap was removed from osu! (or the difficulty does not exist anymore)
+			if (!/couldn't be found/i.test(err.message)) {
+				console.error('commands/osu-score.js | getOsuBeatmapUserScoresV2', err);
 			}
-		});
+
+			return await interaction.followUp(`Couldn't load the scores of \`${username.replace(/`/g, '')}\` on \`${beatmap.artist} - ${beatmap.title} [${beatmap.difficulty}] (${beatmap.beatmapId})\`. The beatmap doesn't seem to exist on osu! anymore.`);
+		}
 
 		if (userBeatmapScores.scores.length === 0) {
 			return await interaction.followUp(`Couldn't find any scores for \`${username.replace(/`/g, '')}\` on \`${beatmap.artist} - ${beatmap.title} [${beatmap.difficulty}] (${beatmap.beatmapId})\`.`);
