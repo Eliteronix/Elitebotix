@@ -790,6 +790,54 @@ module.exports = {
 						}
 					}
 
+					// A grand final without bracket reset is the only match on its mappool
+					if (matchesWithTheLastMatchBeatmaps.length === 1 && tourneysPlayed[i].matches.length > 1
+						&& !/qualifier|tryout/i.test(tourneysPlayed[i].matches[0].matchName)) {
+						tourneysPlayed[i].result = 'Grand Finals';
+					}
+
+					if (tourneysPlayed[i].result === 'Grand Finals') {
+						// matches[0] is the latest match, so a bracket reset decides over the first grand final
+						const finalScores = multiScores.filter(score => score.matchId === tourneysPlayed[i].matches[0].matchId);
+						const ownTeam = finalScores.find(score => score.osuUserId === osuUser.osuUserId && score.teamType === 2)?.team;
+
+						let mapsWon = 0;
+						let mapsLost = 0;
+
+						for (const gameId of new Set(finalScores.map(score => score.gameId))) {
+							const scores = finalScores.filter(score => score.gameId === gameId);
+							const ownScore = scores.find(score => score.osuUserId === osuUser.osuUserId);
+
+							let own = 0;
+							let other = 0;
+
+							if (scores[0].teamType === 2 && ownTeam) {
+								for (const score of scores) {
+									if (score.team === ownTeam) {
+										own += parseInt(score.score);
+									} else {
+										other += parseInt(score.score);
+									}
+								}
+							} else if (scores[0].teamType === 0 && scores.length === 2 && ownScore) {
+								own = parseInt(ownScore.score);
+								other = parseInt(scores.find(score => score !== ownScore).score);
+							}
+
+							if (own > other) {
+								mapsWon++;
+							} else if (other > own) {
+								mapsLost++;
+							}
+						}
+
+						if (mapsWon > mapsLost) {
+							tourneysPlayed[i].result = 'Grand Finals - Won';
+						} else if (mapsLost > mapsWon) {
+							tourneysPlayed[i].result = 'Grand Finals - Lost';
+						}
+					}
+
 					let team = tourneysPlayed[i].teammates;
 
 					let weeksAgo = new Date();
