@@ -216,6 +216,7 @@ module.exports = {
 				'gameId',
 				'gameStartDate',
 				'team',
+				'warmup',
 			],
 			where: {
 				matchId: {
@@ -246,6 +247,7 @@ module.exports = {
 				'gameId',
 				'gameStartDate',
 				'team',
+				'warmup',
 			],
 			order: [
 				['matchId', 'DESC'],
@@ -260,6 +262,10 @@ module.exports = {
 			multiScores[i].acronym = match.acronym;
 			multiScores[i].matchStartDate = new Date(match.matchStartDate);
 		}
+
+		// Keep warmups aside: they only count towards finding teammates
+		const warmupScores = multiScores.filter(score => score.warmup);
+		multiScores = multiScores.filter(score => !score.warmup);
 
 		let onlymatchhistory = false;
 
@@ -356,7 +362,7 @@ module.exports = {
 				}
 			}
 
-			if (multiScores[i].matchName.toLowerCase().includes('scrim') || multiScores[i].warmup) {
+			if (multiScores[i].matchName.toLowerCase().includes('scrim')) {
 				continue;
 			}
 
@@ -613,7 +619,7 @@ module.exports = {
 			}
 
 			if (interaction.options.getBoolean('showtournamentdetails')) {
-				if (multiScores[i].teamType === 2 && (!tourneyEntry || !tourneyEntry.teammates.includes(multiScores[i].osuUserId))) {
+				if (multiScores[i].teamType === 2 && !/qualifier|tryout/i.test(multiScores[i].matchName) && (!tourneyEntry || !tourneyEntry.teammates.includes(multiScores[i].osuUserId))) {
 					let ownScores = matchScores.filter(score => score.osuUserId === osuUser.osuUserId);
 
 					let team = ownScores[0].team;
@@ -633,7 +639,42 @@ module.exports = {
 			}
 		}
 
-		let players = [...new Set(multiScores.map(score => score.osuUserId))];
+		// Add teammates who only played warmups, if they were on the same team in at least two matches of the tournament
+		if (interaction.options.getBoolean('showtournamentdetails')) {
+			for (const tourney of tourneysPlayed) {
+				const warmupMatches = new Map();
+
+				for (const { matchId, matchName } of tourney.matches) {
+					if (/qualifier|tryout/i.test(matchName)) {
+						continue;
+					}
+
+					const ownScore = multiScores.find(score => score.matchId === matchId && score.osuUserId === osuUser.osuUserId && score.teamType === 2);
+
+					if (!ownScore) {
+						continue;
+					}
+
+					for (const score of warmupScores) {
+						if (score.matchId === matchId && score.teamType === 2 && score.team === ownScore.team) {
+							if (!warmupMatches.has(score.osuUserId)) {
+								warmupMatches.set(score.osuUserId, new Set());
+							}
+
+							warmupMatches.get(score.osuUserId).add(matchId);
+						}
+					}
+				}
+
+				for (const [osuUserId, matches] of warmupMatches) {
+					if (matches.size >= 2 && !tourney.teammates.includes(osuUserId)) {
+						tourney.teammates.push(osuUserId);
+					}
+				}
+			}
+		}
+
+		let players = [...new Set([...multiScores.map(score => score.osuUserId), ...tourneysPlayed.flatMap(tourney => tourney.teammates)])];
 
 		let discordUsers = await DBDiscordUsers.findAll({
 			attributes: ['osuUserId', 'osuName'],
