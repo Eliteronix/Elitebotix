@@ -814,6 +814,12 @@ module.exports = {
 						const finalScores = multiScores.filter(score => score.matchId === tourneysPlayed[i].matches[0].matchId);
 						const ownTeam = finalScores.find(score => score.osuUserId === osuUser.osuUserId && score.teamType === 2)?.team;
 
+						// Solo: the opponent is the only other player on more than half of the maps
+						const mapCount = new Set(finalScores.map(score => score.gameId)).size;
+						const opponents = [...new Set(finalScores.map(score => score.osuUserId))].filter(osuUserId => osuUserId !== osuUser.osuUserId
+							&& new Set(finalScores.filter(score => score.osuUserId === osuUserId).map(score => score.gameId)).size > mapCount / 2);
+						const opponentId = opponents.length === 1 ? opponents[0] : null;
+
 						let mapsWon = 0;
 						let mapsLost = 0;
 
@@ -832,9 +838,13 @@ module.exports = {
 										other += parseInt(score.score);
 									}
 								}
-							} else if (scores[0].teamType === 0 && scores.length === 2 && ownScore) {
-								own = parseInt(ownScore.score);
-								other = parseInt(scores.find(score => score !== ownScore).score);
+							} else if (scores[0].teamType === 0 && ownScore) {
+								const opponentScore = scores.find(score => score.osuUserId === opponentId);
+
+								if (opponentScore) {
+									own = parseInt(ownScore.score);
+									other = parseInt(opponentScore.score);
+								}
 							}
 
 							if (own > other) {
