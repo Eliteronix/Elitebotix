@@ -22,6 +22,11 @@ module.exports = {
 					//Nothing
 				});
 
+				// The poll message was deleted already (or can't be fetched anymore)
+				if (!msg) {
+					return;
+				}
+
 				await msg.delete();
 
 				let reactions = [];

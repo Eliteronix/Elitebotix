@@ -181,6 +181,9 @@ module.exports = async function (client, interaction) {
 			getSubcommand: () => {
 				return interaction.customId.split('|')[1];
 			},
+			get: (name) => {
+				return Object.prototype.hasOwnProperty.call(interaction.arguments, name) ? { name: name, value: interaction.arguments[name] } : null;
+			},
 			getString: (string) => {
 				return interaction.arguments[string];
 			},
@@ -268,6 +271,9 @@ module.exports = async function (client, interaction) {
 			_subcommand: interaction.customId.split('|')[1],
 			getSubcommand: () => {
 				return interaction.customId.split('|')[1];
+			},
+			get: (name) => {
+				return Object.prototype.hasOwnProperty.call(interaction.arguments, name) ? { name: name, value: interaction.arguments[name] } : null;
 			},
 			getString: (string) => {
 				return interaction.arguments[string];
