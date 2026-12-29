@@ -790,10 +790,23 @@ module.exports = {
 						}
 					}
 
-					// A grand final without bracket reset is the only match on its mappool
-					if (matchesWithTheLastMatchBeatmaps.length === 1 && tourneysPlayed[i].matches.length > 1
-						&& !/qualifier|tryout/i.test(tourneysPlayed[i].matches[0].matchName)) {
-						tourneysPlayed[i].result = 'Grand Finals';
+					// If nobody played a match of this tournament after your last one, that was the grand final
+					const lastMatch = tourneysPlayed[i].matches[0];
+
+					if (tourneysPlayed[i].matches.length > 1 && !/qualifier|tryout/i.test(lastMatch.matchName)) {
+						const lastMatchDate = multiScores.find(score => score.matchId === lastMatch.matchId).matchStartDate;
+
+						// Limit the search so that the next iteration of the tournament doesn't count
+						const searchEnd = new Date(lastMatchDate);
+						searchEnd.setDate(searchEnd.getDate() + 30);
+
+						const playedLater = tourneyMatches.some(match => new Date(match.matchStartDate) > lastMatchDate
+							&& new Date(match.matchStartDate) < searchEnd
+							&& getAcronym(match.matchName).toLowerCase() === tourneysPlayed[i].acronym.toLowerCase());
+
+						if (!playedLater) {
+							tourneysPlayed[i].result = 'Grand Finals';
+						}
 					}
 
 					if (tourneysPlayed[i].result === 'Grand Finals') {
