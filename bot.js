@@ -104,7 +104,17 @@ const { DBProcessQueue } = require('./dbObjects');
 const { Op } = require('sequelize');
 
 //login with the Discord client using the Token from the .env file
+const loginStartedAt = Date.now();
 client.login(process.env.BOTTOKEN);
+
+// The manager gives up on a shard that is not ready after its timeout (ShardingReadyTimeout) but doesn't say what happened to it afterwards
+client.once('ready', () => {
+	const seconds = Math.round((Date.now() - loginStartedAt) / 1000);
+
+	if (seconds > 30) {
+		console.warn(`[${client.shardId}] ready timeout check: the shard needed ${seconds}s from login to ready`);
+	}
+});
 
 client.startDate = new Date();
 client.matchTracks = [];

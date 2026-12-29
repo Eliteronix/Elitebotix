@@ -19,6 +19,9 @@ module.exports = async function (guild) {
 			}
 		}
 	} catch (error) {
-		console.error('guildCreate.js | added message ' + error);
+		// The welcome message is optional, the bot may not be allowed to see or write in the channel it picked (Missing Access / Missing Permissions)
+		if (error.code !== 50001 && error.code !== 50013) {
+			console.error('guildCreate.js | added message ' + error);
+		}
 	}
 };
