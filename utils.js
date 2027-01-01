@@ -8388,6 +8388,10 @@ module.exports = {
 			pp = Math.round(input.score.pp);
 		} else {
 			let misses = input.score.counts?.miss || input.score.statistics?.miss || 0;
+			// Lazer catch scores count missed drops separately, the old api returned them as part of the misses
+			if (input.mode === 2 && !input.score.counts) {
+				misses += input.score.statistics?.large_tick_miss || 0;
+			}
 
 			pp = Math.round(await module.exports.getOsuPP(input.beatmap.beatmapId, input.beatmap, input.mode, input.score.raw_mods, Math.round(accuracy * 100) / 100, misses, input.score.maxCombo || input.score.max_combo, input.client));
 		}
@@ -8523,7 +8527,12 @@ module.exports = {
 		ctx.textAlign = 'center';
 		ctx.fillText(displayTerm, canvas.width / 1000 * 700 + 40 + xTextOffset, canvas.height / 500 * 445);
 		if (input.score.statistics) {
-			ctx.fillText(`${input.score.statistics.large_tick_hit || input.score.statistics.ok}`, canvas.width / 1000 * 700 + 40 + xTextOffset, canvas.height / 500 * 470);
+			// For Catch it displays large tick hits, everything else is ok hits
+			if (input.mode === 2) {
+				ctx.fillText(`${input.score.statistics.large_tick_hit}`, canvas.width / 1000 * 700 + 40 + xTextOffset, canvas.height / 500 * 470);
+			} else {
+				ctx.fillText(`${input.score.statistics.ok}`, canvas.width / 1000 * 700 + 40 + xTextOffset, canvas.height / 500 * 470);
+			}
 		} else {
 			ctx.fillText(`${input.score.counts[100]}`, canvas.width / 1000 * 700 + 40 + xTextOffset, canvas.height / 500 * 470);
 		}
@@ -8578,7 +8587,7 @@ module.exports = {
 		ctx.textAlign = 'center';
 		ctx.fillText('Miss', canvas.width / 1000 * 900 + 40 + xTextOffset, canvas.height / 500 * 445);
 		if (input.score.statistics) {
-			ctx.fillText(`${input.score.statistics.miss}`, canvas.width / 1000 * 900 + 40 + xTextOffset, canvas.height / 500 * 470);
+			ctx.fillText(`${input.score.statistics.miss + (input.mode === 2 ? (input.score.statistics.large_tick_miss || 0) : 0)}`, canvas.width / 1000 * 900 + 40 + xTextOffset, canvas.height / 500 * 470);
 		} else {
 			ctx.fillText(`${input.score.counts.miss}`, canvas.width / 1000 * 900 + 40 + xTextOffset, canvas.height / 500 * 470);
 		}
