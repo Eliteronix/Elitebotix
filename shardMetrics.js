@@ -47,6 +47,12 @@ function startStallWatchdog(shardId) {
 
 	beat();
 
+	// A debugger (breakpoint, 'debugger;') freezes the main thread on purpose. The watchdog would treat that as a stall,
+	// pause the thread itself and resume it again, which silently continues the code after a few seconds.
+	if (process.env.SHARD_STALL_MS === '0' || require('inspector').url() !== undefined) {
+		return beat;
+	}
+
 	try {
 		const worker = new Worker(path.join(__dirname, 'shardWatchdog.js'), {
 			workerData: {
