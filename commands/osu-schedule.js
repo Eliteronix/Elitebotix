@@ -568,6 +568,7 @@ module.exports = {
 		const chart = new ChartJsImage();
 		chart.setConfig(configuration);
 
+		chart.setChartJsVersion('4');
 		chart.setWidth(width).setHeight(height).setBackgroundColor('#000000');
 
 		const imageBuffer = await chart.toBinary();

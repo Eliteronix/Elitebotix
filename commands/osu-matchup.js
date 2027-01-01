@@ -1688,6 +1688,7 @@ module.exports = {
 			const chart = new ChartJsImage();
 			chart.setConfig(configuration);
 
+			chart.setChartJsVersion('4');
 			chart.setWidth(width).setHeight(height).setBackgroundColor('#000000');
 
 			const imageBuffer = await chart.toBinary();
@@ -1798,6 +1799,7 @@ module.exports = {
 			const scoreChart = new ChartJsImage();
 			scoreChart.setConfig(scoresConfiguration);
 
+			scoreChart.setChartJsVersion('4');
 			scoreChart.setWidth(width).setHeight(height).setBackgroundColor('#000000');
 
 			const scoresImageBuffer = await scoreChart.toBinary();
